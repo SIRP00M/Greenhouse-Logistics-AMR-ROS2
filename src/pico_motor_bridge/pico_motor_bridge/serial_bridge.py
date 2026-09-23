@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 
 import time
-
 import serial
 
 import rclpy
 from rclpy.node import Node
 
 from geometry_msgs.msg import Twist
-from std_msgs.msg import Int64MultiArray
+from std_msgs.msg import Int16MultiArray, Int64MultiArray, String
 
 
 class PicoMotorBridge(Node):
@@ -20,96 +19,48 @@ class PicoMotorBridge(Node):
         # PARAMETERS
         # ====================================================
 
-        self.declare_parameter(
-            "port",
-            "/dev/ttyACM0",
-        )
+        self.declare_parameter("port", "/dev/ttyACM0")
+        self.declare_parameter("baud", 115200)
 
-        self.declare_parameter(
-            "baud",
-            115200,
-        )
+        self.declare_parameter("max_command", 1000)
 
-        self.declare_parameter(
-            "max_command",
-            1000,
-        )
+        self.declare_parameter("max_linear_x", 0.50)
+        self.declare_parameter("max_linear_y", 0.50)
+        self.declare_parameter("max_angular_z", 1.50)
 
-        self.declare_parameter(
-            "max_linear_x",
-            0.50,
-        )
-
-        self.declare_parameter(
-            "max_linear_y",
-            0.50,
-        )
-
-        self.declare_parameter(
-            "max_angular_z",
-            1.50,
-        )
-
-        self.declare_parameter(
-            "cmd_timeout",
-            0.50,
-        )
-
-        self.declare_parameter(
-            "send_rate",
-            20.0,
-        )
-
-        # ====================================================
-        # READ PARAMETERS
-        # ====================================================
+        self.declare_parameter("cmd_timeout", 0.50)
+        self.declare_parameter("send_rate", 20.0)
 
         self.port = str(
-            self.get_parameter(
-                "port"
-            ).value
+            self.get_parameter("port").value
         )
 
         self.baud = int(
-            self.get_parameter(
-                "baud"
-            ).value
+            self.get_parameter("baud").value
         )
 
         self.max_command = int(
-            self.get_parameter(
-                "max_command"
-            ).value
+            self.get_parameter("max_command").value
         )
 
         self.max_linear_x = float(
-            self.get_parameter(
-                "max_linear_x"
-            ).value
+            self.get_parameter("max_linear_x").value
         )
 
         self.max_linear_y = float(
-            self.get_parameter(
-                "max_linear_y"
-            ).value
+            self.get_parameter("max_linear_y").value
         )
 
         self.max_angular_z = float(
-            self.get_parameter(
-                "max_angular_z"
-            ).value
+            self.get_parameter("max_angular_z").value
         )
 
         self.cmd_timeout = float(
-            self.get_parameter(
-                "cmd_timeout"
-            ).value
+            self.get_parameter("cmd_timeout").value
         )
 
         self.send_rate = float(
-            self.get_parameter(
-                "send_rate"
-            ).value
+            self.get_parameter("send_rate").value
         )
 
         # ====================================================
@@ -117,12 +68,12 @@ class PicoMotorBridge(Node):
         # ====================================================
 
         self.latest_cmd = Twist()
-
         self.last_cmd_time = 0.0
 
         self.rx_buffer = ""
 
-        self.encoder_packets = 0
+        # ROS cannot drive until Pico explicitly reports AUTO
+        self.control_mode = "UNKNOWN"
 
         # ====================================================
         # SERIAL
@@ -132,23 +83,14 @@ class PicoMotorBridge(Node):
             f"Opening Pico: {self.port} @ {self.baud}"
         )
 
-        try:
-            self.ser = serial.Serial(
-                port=self.port,
-                baudrate=self.baud,
-                timeout=0.0,
-                write_timeout=0.05,
-            )
+        self.ser = serial.Serial(
+            port=self.port,
+            baudrate=self.baud,
+            timeout=0.0,
+            write_timeout=0.05,
+        )
 
-        except serial.SerialException as exc:
-
-            self.get_logger().error(
-                f"Cannot open Pico serial: {exc}"
-            )
-
-            raise
-
-        # Pico may reset when USB serial opens
+        # Pico can reset when serial opens
         time.sleep(1.0)
 
         try:
@@ -161,7 +103,7 @@ class PicoMotorBridge(Node):
         # ROS
         # ====================================================
 
-        self.cmd_sub = self.create_subscription(
+        self.create_subscription(
             Twist,
             "/cmd_vel",
             self.cmd_callback,
@@ -171,47 +113,57 @@ class PicoMotorBridge(Node):
         self.encoder_pub = self.create_publisher(
             Int64MultiArray,
             "/wheel_encoder_ticks",
+            20,
+        )
+
+        self.mode_pub = self.create_publisher(
+            String,
+            "/control_mode",
             10,
         )
 
-        # Motor transmit loop
-        self.send_timer = self.create_timer(
+        self.rc_pub = self.create_publisher(
+            Int16MultiArray,
+            "/rc_channels",
+            10,
+        )
+
+        self.create_timer(
             1.0 / self.send_rate,
             self.send_motor_command,
         )
 
-        # Fast serial RX reader
-        self.read_timer = self.create_timer(
+        self.create_timer(
             0.01,
             self.read_serial,
         )
 
         self.get_logger().info(
-            "========================================"
+            "============================================"
         )
-
         self.get_logger().info(
-            " PICO MOTOR + ENCODER BRIDGE READY"
+            " PICO MANUAL / AUTO BRIDGE READY"
         )
-
         self.get_logger().info(
-            f" Port       : {self.port}"
+            f" Port          : {self.port}"
         )
-
         self.get_logger().info(
-            f" Baud       : {self.baud}"
+            f" Baud          : {self.baud}"
         )
-
         self.get_logger().info(
-            " RX topic   : /cmd_vel"
+            " /cmd_vel      : AUTO input"
         )
-
         self.get_logger().info(
-            " Encoder    : /wheel_encoder_ticks"
+            " /control_mode : AUTO / IDLE / MANUAL"
         )
-
         self.get_logger().info(
-            "========================================"
+            " /rc_channels  : FlySky channels"
+        )
+        self.get_logger().info(
+            " /wheel_encoder_ticks"
+        )
+        self.get_logger().info(
+            "============================================"
         )
 
     # ========================================================
@@ -219,12 +171,7 @@ class PicoMotorBridge(Node):
     # ========================================================
 
     @staticmethod
-    def clamp(
-        value,
-        minimum,
-        maximum,
-    ):
-
+    def clamp(value, minimum, maximum):
         return max(
             minimum,
             min(maximum, value),
@@ -235,12 +182,8 @@ class PicoMotorBridge(Node):
     # ========================================================
 
     def cmd_callback(self, msg):
-
         self.latest_cmd = msg
-
-        self.last_cmd_time = (
-            time.monotonic()
-        )
+        self.last_cmd_time = time.monotonic()
 
     # ========================================================
     # MECANUM MIXER
@@ -248,46 +191,24 @@ class PicoMotorBridge(Node):
 
     def calculate_motor_commands(self):
 
-        # Normalize cmd_vel into roughly -1 .. +1
-
         x = (
             self.latest_cmd.linear.x
-            / max(
-                self.max_linear_x,
-                1e-6,
-            )
+            / max(self.max_linear_x, 1e-6)
         )
 
         y = (
             self.latest_cmd.linear.y
-            / max(
-                self.max_linear_y,
-                1e-6,
-            )
+            / max(self.max_linear_y, 1e-6)
         )
 
         z = (
             self.latest_cmd.angular.z
-            / max(
-                self.max_angular_z,
-                1e-6,
-            )
+            / max(self.max_angular_z, 1e-6)
         )
 
         x = self.clamp(x, -1.0, 1.0)
         y = self.clamp(y, -1.0, 1.0)
         z = self.clamp(z, -1.0, 1.0)
-
-        # ====================================================
-        # MECANUM MIX
-        #
-        # FL = x - y - z
-        # FR = x + y + z
-        # RL = x + y - z
-        # RR = x - y + z
-        #
-        # This preserves the motor mixing we already used.
-        # ====================================================
 
         fl = x - y - z
         fr = x + y + z
@@ -307,30 +228,12 @@ class PicoMotorBridge(Node):
         rl /= peak
         rr /= peak
 
-        commands = [
-            int(
-                round(
-                    fl * self.max_command
-                )
-            ),
-            int(
-                round(
-                    fr * self.max_command
-                )
-            ),
-            int(
-                round(
-                    rl * self.max_command
-                )
-            ),
-            int(
-                round(
-                    rr * self.max_command
-                )
-            ),
+        return [
+            int(round(fl * self.max_command)),
+            int(round(fr * self.max_command)),
+            int(round(rl * self.max_command)),
+            int(round(rr * self.max_command)),
         ]
-
-        return commands
 
     # ========================================================
     # SERIAL WRITE
@@ -339,13 +242,9 @@ class PicoMotorBridge(Node):
     def write_line(self, line):
 
         try:
-
-            data = (
-                line.strip()
-                + "\n"
-            ).encode("utf-8")
-
-            self.ser.write(data)
+            self.ser.write(
+                (line.strip() + "\n").encode("utf-8")
+            )
 
         except (
             serial.SerialException,
@@ -357,153 +256,172 @@ class PicoMotorBridge(Node):
             )
 
     # ========================================================
-    # SEND MOTOR COMMAND
+    # AUTO MOTOR OUTPUT
     # ========================================================
 
     def send_motor_command(self):
 
+        # MANUAL / IDLE = Raspberry Pi has NO motor authority
+        if self.control_mode != "AUTO":
+            return
+
         now = time.monotonic()
 
-        # No cmd_vel yet OR command stale
+        # AUTO failsafe
         if (
             self.last_cmd_time == 0.0
             or
-            now - self.last_cmd_time
-            > self.cmd_timeout
+            now - self.last_cmd_time > self.cmd_timeout
         ):
-
-            self.write_line(
-                "STOP"
-            )
-
+            self.write_line("STOP")
             return
 
         fl, fr, rl, rr = (
             self.calculate_motor_commands()
         )
 
-        command = (
-            f"MOTOR "
-            f"{fl} "
-            f"{fr} "
-            f"{rl} "
-            f"{rr}"
-        )
-
         self.write_line(
-            command
+            f"MOTOR {fl} {fr} {rl} {rr}"
         )
 
     # ========================================================
-    # SERIAL RX
+    # SERIAL READ
     # ========================================================
 
     def read_serial(self):
 
         try:
-
-            waiting = (
-                self.ser.in_waiting
-            )
+            waiting = self.ser.in_waiting
 
             if waiting <= 0:
                 return
 
-            data = self.ser.read(
-                waiting
-            )
+            data = self.ser.read(waiting)
 
         except serial.SerialException as exc:
 
             self.get_logger().error(
                 f"Serial read failed: {exc}"
             )
-
             return
 
         if not data:
             return
 
-        text = data.decode(
+        self.rx_buffer += data.decode(
             "utf-8",
             errors="ignore",
         )
 
-        self.rx_buffer += text
-
-        # Prevent corrupted/incomplete serial stream
-        # from growing forever.
         if len(self.rx_buffer) > 8192:
-
-            self.rx_buffer = (
-                self.rx_buffer[-4096:]
-            )
+            self.rx_buffer = self.rx_buffer[-4096:]
 
         while "\n" in self.rx_buffer:
 
             line, self.rx_buffer = (
-                self.rx_buffer.split(
-                    "\n",
-                    1,
-                )
+                self.rx_buffer.split("\n", 1)
             )
 
             line = line.strip()
 
-            if not line:
-                continue
-
-            self.handle_serial_line(
-                line
-            )
+            if line:
+                self.handle_serial_line(line)
 
     # ========================================================
-    # PARSE PICO MESSAGE
+    # SERIAL PARSER
     # ========================================================
 
     def handle_serial_line(self, line):
 
-        # Expected:
-        #
-        # ENC 123 456 789 1011
+        parts = line.split()
 
-        if line.startswith("ENC "):
+        if not parts:
+            return
 
-            parts = line.split()
+        # ----------------------------------------------------
+        # ENC FL FR RL RR
+        # ----------------------------------------------------
 
-            if len(parts) != 5:
-                return
+        if (
+            parts[0] == "ENC"
+            and len(parts) == 5
+        ):
 
             try:
-
-                ticks = [
+                values = [
                     int(parts[1]),
                     int(parts[2]),
                     int(parts[3]),
                     int(parts[4]),
                 ]
-
             except ValueError:
                 return
 
             msg = Int64MultiArray()
+            msg.data = values
 
-            # Ordering:
-            # [FL, FR, RL, RR]
-            msg.data = ticks
-
-            self.encoder_pub.publish(
-                msg
-            )
-
-            self.encoder_packets += 1
-
+            self.encoder_pub.publish(msg)
             return
 
-        # Useful Pico startup/debug messages
+        # ----------------------------------------------------
+        # MODE AUTO
+        # MODE IDLE
+        # MODE MANUAL
+        # MODE FAILSAFE
+        # ----------------------------------------------------
+
+        if (
+            parts[0] == "MODE"
+            and len(parts) >= 2
+        ):
+
+            new_mode = parts[1].upper()
+
+            if new_mode != self.control_mode:
+
+                self.control_mode = new_mode
+
+                self.get_logger().info(
+                    f"CONTROL MODE -> {self.control_mode}"
+                )
+
+            msg = String()
+            msg.data = self.control_mode
+
+            self.mode_pub.publish(msg)
+            return
+
+        # ----------------------------------------------------
+        # RC CH1 CH2 ... CH14
+        # ----------------------------------------------------
+
+        if (
+            parts[0] == "RC"
+            and len(parts) >= 2
+        ):
+
+            try:
+                channels = [
+                    int(value)
+                    for value in parts[1:]
+                ]
+            except ValueError:
+                return
+
+            msg = Int16MultiArray()
+            msg.data = channels
+
+            self.rc_pub.publish(msg)
+            return
+
+        # ----------------------------------------------------
+        # DEBUG
+        # ----------------------------------------------------
+
         if line in (
             "PICO_READY",
             "PONG",
+            "ENC_RESET_OK",
         ):
 
             self.get_logger().info(
@@ -517,21 +435,14 @@ class PicoMotorBridge(Node):
     def destroy_node(self):
 
         try:
-
-            self.write_line(
-                "STOP"
-            )
-
+            self.write_line("STOP")
             time.sleep(0.05)
-
         except Exception:
             pass
 
         try:
-
             if self.ser.is_open:
                 self.ser.close()
-
         except Exception:
             pass
 
@@ -545,11 +456,9 @@ def main(args=None):
     node = PicoMotorBridge()
 
     try:
-
         rclpy.spin(node)
 
     except KeyboardInterrupt:
-
         pass
 
     finally:
