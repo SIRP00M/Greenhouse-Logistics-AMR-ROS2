@@ -13,6 +13,8 @@ from std_msgs.msg import Float32
 
 from greenhouse_vision_msgs.msg import PersonDetection
 
+from .safe_run import run_node
+
 
 class PersonFollowerLidar(Node):
 
@@ -916,27 +918,12 @@ class PersonFollowerLidar(Node):
 
 def main(args=None):
 
-    rclpy.init(args=args)
-
-    node = PersonFollowerLidar()
-
-    try:
-
-        rclpy.spin(node)
-
-    except KeyboardInterrupt:
-
-        pass
-
-    finally:
-
-        node.publish_stop()
-
-        node.destroy_node()
-
-        if rclpy.ok():
-
-            rclpy.shutdown()
+    # Zero command is sent while the ROS context is still valid (see safe_run.py).
+    run_node(
+        PersonFollowerLidar,
+        stop_fn=lambda node: node.publish_stop(),
+        args=args,
+    )
 
 
 if __name__ == "__main__":

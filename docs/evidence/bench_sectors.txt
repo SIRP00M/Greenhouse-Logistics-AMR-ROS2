@@ -1,0 +1,13 @@
+scan  360 beams, 5 fixed sectors + 1 person sector per cycle (ms p50/p95/p99):
+   legacy_loops  0.351 / 0.380 / 0.591
+   ScanSectors   0.052 / 0.067 / 0.077
+   speed-up p50 x6.7
+scan  720 beams, 5 fixed sectors + 1 person sector per cycle (ms p50/p95/p99):
+   legacy_loops  0.689 / 0.789 / 1.275
+   ScanSectors   0.061 / 0.157 / 0.254
+   speed-up p50 x11.3
+scan 1080 beams, 5 fixed sectors + 1 person sector per cycle (ms p50/p95/p99):
+   legacy_loops  1.031 / 1.258 / 1.583
+   ScanSectors   0.067 / 0.088 / 0.110
+   speed-up p50 x15.4
+ScanSectors.update() validation per new scan (1080 beams): p50 0.004 ms

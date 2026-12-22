@@ -8,6 +8,8 @@ from rclpy.node import Node
 from geometry_msgs.msg import Twist
 from greenhouse_vision_msgs.msg import PersonDetection
 
+from .safe_run import run_node
+
 
 class PersonFollowerNode(Node):
 
@@ -427,24 +429,12 @@ class PersonFollowerNode(Node):
 
 def main(args=None):
 
-    rclpy.init(args=args)
-
-    node = PersonFollowerNode()
-
-    try:
-        rclpy.spin(node)
-
-    except KeyboardInterrupt:
-        pass
-
-    finally:
-
-        node.stop()
-
-        node.destroy_node()
-
-        if rclpy.ok():
-            rclpy.shutdown()
+    # Zero command is sent while the ROS context is still valid (see safe_run.py).
+    run_node(
+        PersonFollowerNode,
+        stop_fn=lambda node: node.stop(),
+        args=args,
+    )
 
 
 if __name__ == "__main__":

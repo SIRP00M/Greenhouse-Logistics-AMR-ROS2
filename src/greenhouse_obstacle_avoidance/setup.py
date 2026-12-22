@@ -19,6 +19,7 @@ setup(
         ),
     ],
     install_requires=['setuptools'],
+    extras_require={'test': ['pytest']},
     zip_safe=True,
     maintainer='Poom',
     maintainer_email='poom@example.com',

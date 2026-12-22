@@ -49,3 +49,49 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.log
+
+# ---- Phase 2B additions (explicit rules; do not broaden) ----
+# Build outputs / packaging
+*.egg-info/
+dist/
+*.egg
+
+# Virtual environments (kept outside the repo; ignored if created inside)
+.venv*/
+amr_venv/
+amr_deps/
+
+# Graphify output: local to each host, must match that host's source revision
+graphify-out/
+.graphify/
+
+# Raw research data and run outputs (transfer with rsync/ssh, never via git)
+results/
+amr_logs/
+recordings/
+datasets/
+analysis/
+*.csv
+!calibration/**/*.csv
+!testbench/tests/fixtures/**
+
+# Test / tool caches
+.coverage
+htmlcov/
+.ruff_cache/
+
+# Local Claude settings and machine-specific overrides (shared .claude/settings.json IS tracked)
+.claude/settings.local.json
+.claude/*.local.*
+*.local.yaml
+*.local.env
+
+# Private keys / credentials beyond the defaults above
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+secrets/
+
+# Internal environment record (machine/account details); keep out of the public repo
+/docs/PHASE0_REPORT.md

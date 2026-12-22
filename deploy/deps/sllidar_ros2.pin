@@ -1,0 +1,4 @@
+# Pinned upstream LiDAR driver (not in apt for Jazzy). Sourced by provisioning/02_setup_workspace.sh and deploy/pi5/install.sh.
+# Fetch-by-SHA strategy verified from the PC: `git fetch --depth 1 origin <SHA>` yields a tree identical to the validated checkout.
+SLLIDAR_URL=https://github.com/Slamtec/sllidar_ros2.git
+SLLIDAR_COMMIT=34300099fadfc772965962dec837bf436706188f

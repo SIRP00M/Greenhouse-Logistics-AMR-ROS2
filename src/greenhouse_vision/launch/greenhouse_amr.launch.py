@@ -1,465 +1,165 @@
 #!/usr/bin/env python3
+"""Headless production launch (Ubuntu Server, no RViz / desktop needed).
+
+Parameters are layered: config/base.yaml -> config/profiles/<profile>.yaml -> launch arguments below.
+Optional visualization: visualization.launch.py. Software-only runs: simulation.launch.py.
+Safety: if the detector, follower or Pico bridge exits, the whole launch shuts down (motors stop via the
+bridge's STOP-on-shutdown and the Pico-side timeouts).
+"""
 
 from launch import LaunchDescription
-
 from launch.actions import (
     DeclareLaunchArgument,
-    IncludeLaunchDescription,
-    TimerAction,
-    RegisterEventHandler,
     EmitEvent,
+    IncludeLaunchDescription,
+    RegisterEventHandler,
+    SetEnvironmentVariable,
+    TimerAction,
 )
-
 from launch.conditions import IfCondition
-
 from launch.event_handlers import OnProcessExit
-
 from launch.events import Shutdown
-
-from launch.launch_description_sources import (
-    PythonLaunchDescriptionSource,
-)
-
-from launch.substitutions import (
-    LaunchConfiguration,
-    PathJoinSubstitution,
-)
-
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, TextSubstitution
 from launch_ros.actions import Node
-
 from launch_ros.substitutions import FindPackageShare
+
+
+def _arg(name, default, description):
+    return DeclareLaunchArgument(name, default_value=default, description=description)
 
 
 def generate_launch_description():
 
-    # =========================================================
-    # LAUNCH ARGUMENTS
-    # =========================================================
+    arguments = [
+        _arg("profile", "pi5_standalone",
+             "Runtime profile: pi5_standalone | windows_wsl_development | simulation"),
+        _arg("camera_device", "/dev/video0", "Camera device (laptop C922 was /dev/video2; Pi 5 usually /dev/video0)"),
+        _arg("lidar_port", "/dev/ttyUSB0", "RPLIDAR serial port"),
+        _arg("pico_port", "/dev/ttyACM0", "Pico serial port"),
+        _arg("model_path", "", "NCNN model directory; empty = auto-resolve"),
+        _arg("target_distance", "1.5", "Desired following distance in meters"),
+        _arg("lidar_angle_offset_deg", "180.0", "LiDAR is mounted front/back reversed"),
+        _arg("robot_half_width", "0.20", "Half robot width in meters"),
+        _arg("side_clearance", "0.10", "Desired side clearance from robot body"),
+        _arg("start_motor", "true", "Start the Pico motor bridge"),
+        _arg("lidar_driver", "true", "Start the sllidar_ros2 driver (false when scans come from a test feeder)"),
+        _arg("detector", "true", "Start the camera + YOLO person detector"),
+        _arg("odometry", "true", "Start encoder velocity + mecanum odometry"),
+        _arg("research_logger", "false", "Record research CSV logs (amr_diagnostics)"),
+        _arg("result_class", "bench", "Log class: sim | bench | greenhouse (greenhouse needs hardware_confirmed)"),
+        _arg("hardware_confirmed", "false", "Operator confirms real hardware (required for result_class:=greenhouse)"),
+        _arg("log_dir", "", "Log directory; empty = ~/amr_logs"),
+        _arg("run_label", "run", "Label appended to the run id"),
+    ]
 
-    camera_device_arg = DeclareLaunchArgument(
-        "camera_device",
-        default_value="/dev/video2",
-        description=(
-            "Camera device. "
-            "Laptop C922 = /dev/video2, "
-            "RPi5 C922 usually = /dev/video0"
-        ),
+    profile = LaunchConfiguration("profile")
+
+    share = FindPackageShare("greenhouse_vision")
+    base_params = PathJoinSubstitution([share, "config", "base.yaml"])
+    profile_params = PathJoinSubstitution(
+        [share, "config", "profiles", [profile, TextSubstitution(text=".yaml")]]
     )
 
-    lidar_port_arg = DeclareLaunchArgument(
-        "lidar_port",
-        default_value="/dev/ttyUSB0",
-        description="RPLIDAR serial port",
-    )
+    # Thread hygiene: avoid CPU oversubscription from BLAS/OpenMP inside the detector process.
+    # (No CPU affinity / real-time scheduling is forced; see docs before enabling.)
+    environment = [
+        SetEnvironmentVariable("OPENBLAS_NUM_THREADS", "1"),
+        SetEnvironmentVariable("MKL_NUM_THREADS", "1"),
+        SetEnvironmentVariable("NUMEXPR_NUM_THREADS", "1"),
+        SetEnvironmentVariable("OMP_WAIT_POLICY", "PASSIVE"),
+    ]
 
-    pico_port_arg = DeclareLaunchArgument(
-        "pico_port",
-        default_value="/dev/ttyACM0",
-        description="Pico serial port",
-    )
-
-    target_distance_arg = DeclareLaunchArgument(
-        "target_distance",
-        default_value="1.5",
-        description="Desired following distance in meters",
-    )
-
-    lidar_offset_arg = DeclareLaunchArgument(
-        "lidar_angle_offset_deg",
-        default_value="180.0",
-        description=(
-            "Our LiDAR is mounted front/back reversed"
-        ),
-    )
-
-    robot_half_width_arg = DeclareLaunchArgument(
-        "robot_half_width",
-        default_value="0.20",
-        description=(
-            "Half robot width in meters"
-        ),
-    )
-
-    side_clearance_arg = DeclareLaunchArgument(
-        "side_clearance",
-        default_value="0.10",
-        description=(
-            "Desired side clearance from robot body"
-        ),
-    )
-
-    start_motor_arg = DeclareLaunchArgument(
-        "start_motor",
-        default_value="true",
-        description=(
-            "Start Pico motor bridge automatically"
-        ),
-    )
-
-    # =========================================================
-    # LAUNCH CONFIGURATIONS
-    # =========================================================
-
-    camera_device = LaunchConfiguration(
-        "camera_device"
-    )
-
-    lidar_port = LaunchConfiguration(
-        "lidar_port"
-    )
-
-    pico_port = LaunchConfiguration(
-        "pico_port"
-    )
-
-    target_distance = LaunchConfiguration(
-        "target_distance"
-    )
-
-    lidar_offset = LaunchConfiguration(
-        "lidar_angle_offset_deg"
-    )
-
-    robot_half_width = LaunchConfiguration(
-        "robot_half_width"
-    )
-
-    side_clearance = LaunchConfiguration(
-        "side_clearance"
-    )
-
-    start_motor = LaunchConfiguration(
-        "start_motor"
-    )
-
-    # =========================================================
-    # RPLIDAR C1
-    # =========================================================
-
-    # This includes the same launch we have already used manually:
-    #
-    # ros2 launch sllidar_ros2 view_sllidar_c1_launch.py
-    #
-    # SLAMTEC provides this C1 launch file.
-    # It may also start RViz depending on the driver package.
-    # =========================================================
-
+    # --- Headless LiDAR driver: sllidar_c1_launch.py (the view_* variants start RViz)
     lidar_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            PathJoinSubstitution(
-                [
-                    FindPackageShare(
-                        "sllidar_ros2"
-                    ),
-                    "launch",
-                    "view_sllidar_c1_launch.py",
-                ]
-            )
+            PathJoinSubstitution([FindPackageShare("sllidar_ros2"), "launch", "sllidar_c1_launch.py"])
         ),
-        launch_arguments={
-            "serial_port": lidar_port,
-        }.items(),
+        launch_arguments={"serial_port": LaunchConfiguration("lidar_port")}.items(),
+        condition=IfCondition(LaunchConfiguration("lidar_driver")),
     )
 
-    # =========================================================
-    # YOLO PERSON DETECTOR
-    # =========================================================
+    # model_path "" means auto-resolve (see resolve_model_path)
+    detector_overrides = {"model_path": LaunchConfiguration("model_path")}
 
     person_detector = Node(
         package="greenhouse_vision",
         executable="person_detector",
         name="person_detector",
-
         output="screen",
         emulate_tty=True,
-
-        parameters=[
-            {
-                "device": camera_device,
-
-                "width": 640,
-                "height": 480,
-                "camera_fps": 30.0,
-
-                "imgsz": 320,
-                "conf": 0.35,
-
-                "target_fps": 10.0,
-
-                "target_strategy": "largest",
-            }
-        ],
+        parameters=[base_params, profile_params, detector_overrides,
+                    {"device": LaunchConfiguration("camera_device")}],
+        condition=IfCondition(LaunchConfiguration("detector")),
     )
 
-    # =========================================================
-    # CAMERA + LIDAR + OBSTACLE AVOIDANCE FUSION
-    # =========================================================
-
-    person_follower_fusion = Node(
+    follower = Node(
         package="greenhouse_vision",
         executable="person_follower_fusion",
         name="person_follower_fusion",
-
         output="screen",
         emulate_tty=True,
-
         parameters=[
+            base_params,
+            profile_params,
             {
-                # ---------------------------------------------
-                # Person following
-                # ---------------------------------------------
-
-                "target_distance":
-                    target_distance,
-
-                "distance_deadband":
-                    0.20,
-
-                "camera_hfov_deg":
-                    70.0,
-
-                "lidar_angle_offset_deg":
-                    lidar_offset,
-
-                "target_sector_deg":
-                    6.0,
-
-                # ---------------------------------------------
-                # Camera tracking
-                # ---------------------------------------------
-
-                "horizontal_deadband":
-                    0.07,
-
-                "forward_enable_error":
-                    0.28,
-
-                "kp_angular":
-                    1.5,
-
-                "max_angular":
-                    0.80,
-
-                # ---------------------------------------------
-                # Distance controller
-                # ---------------------------------------------
-
-                "kp_distance":
-                    0.35,
-
-                "min_linear":
-                    0.20,
-
-                "max_linear":
-                    0.30,
-
-                # ---------------------------------------------
-                # Robot physical size
-                # ---------------------------------------------
-
-                "robot_half_width":
-                    robot_half_width,
-
-                "side_clearance":
-                    side_clearance,
-
-                # ---------------------------------------------
-                # Obstacle avoidance
-                # ---------------------------------------------
-
-                "avoid_trigger_distance":
-                    0.80,
-
-                "avoid_release_distance":
-                    1.00,
-
-                "emergency_stop_distance":
-                    0.30,
-
-                "avoid_strafe_speed":
-                    0.20,
-
-                "avoid_max_angular":
-                    0.35,
-
-                # ---------------------------------------------
-                # Person lost / search
-                # ---------------------------------------------
-
-                "search_timeout":
-                    6.0,
-
-                "search_angular":
-                    0.45,
-
-                # ---------------------------------------------
-                # Failsafe
-                # ---------------------------------------------
-
-                "min_confidence":
-                    0.35,
-
-                "detection_timeout":
-                    0.50,
-
-                "scan_timeout":
-                    0.40,
-
-                "control_rate":
-                    20.0,
-            }
+                "target_distance": LaunchConfiguration("target_distance"),
+                "lidar_angle_offset_deg": LaunchConfiguration("lidar_angle_offset_deg"),
+                "robot_half_width": LaunchConfiguration("robot_half_width"),
+                "side_clearance": LaunchConfiguration("side_clearance"),
+            },
         ],
     )
-
-    # =========================================================
-    # PICO MOTOR BRIDGE
-    # =========================================================
-
-    # Currently our bridge usually uses /dev/ttyACM0 by default.
-    #
-    # We pass serial_port only if the bridge supports the
-    # parameter. If your serial_bridge does NOT declare it,
-    # remove this parameters block.
-    # =========================================================
 
     pico_bridge = Node(
         package="pico_motor_bridge",
         executable="serial_bridge",
         name="pico_motor_bridge",
-
         output="screen",
         emulate_tty=True,
-
-        condition=IfCondition(
-            start_motor
-        ),
-
-        parameters=[
-            {
-                "serial_port":
-                    pico_port,
-            }
-        ],
+        condition=IfCondition(LaunchConfiguration("start_motor")),
+        parameters=[base_params, profile_params, {"port": LaunchConfiguration("pico_port")}],
     )
 
-    # =========================================================
-    # STARTUP DELAYS
-    # =========================================================
-    #
-    # 0 sec  -> LiDAR
-    # 1 sec  -> YOLO
-    # 3 sec  -> Fusion
-    # 5 sec  -> Motors
-    #
-    # This gives sensors time to come alive before motors.
-    # =========================================================
+    odometry_nodes = [
+        Node(package="pico_motor_bridge", executable="encoder_velocity", name="encoder_velocity",
+             output="screen", condition=IfCondition(LaunchConfiguration("odometry"))),
+        Node(package="robot_odometry", executable="mecanum_odometry", name="mecanum_odometry",
+             output="screen", condition=IfCondition(LaunchConfiguration("odometry"))),
+    ]
 
-    detector_delayed = TimerAction(
-        period=1.0,
-        actions=[
-            person_detector
-        ],
+    research_logger = Node(
+        package="amr_diagnostics",
+        executable="research_logger",
+        name="research_logger",
+        output="screen",
+        parameters=[{
+            "result_class": LaunchConfiguration("result_class"),
+            "hardware_confirmed": LaunchConfiguration("hardware_confirmed"),
+            "run_label": LaunchConfiguration("run_label"),
+            "profile": LaunchConfiguration("profile"),
+            "output_dir": LaunchConfiguration("log_dir"),
+        }],
+        condition=IfCondition(LaunchConfiguration("research_logger")),
     )
 
-    fusion_delayed = TimerAction(
-        period=3.0,
-        actions=[
-            person_follower_fusion
-        ],
-    )
+    # Startup order: LiDAR -> detector (1 s) -> follower (3 s) -> motors (5 s)
+    delayed = [
+        TimerAction(period=1.0, actions=[person_detector]),
+        TimerAction(period=3.0, actions=[follower]),
+        TimerAction(period=5.0, actions=[pico_bridge] + odometry_nodes),
+        TimerAction(period=1.0, actions=[research_logger]),
+    ]
 
-    motor_delayed = TimerAction(
-        period=5.0,
-        actions=[
-            pico_bridge
-        ],
-    )
-
-    # =========================================================
-    # SAFETY
-    # =========================================================
-    #
-    # If detector or fusion crashes,
-    # shut down the whole launch.
-    #
-    # Pico failsafe should then stop motors.
-    # =========================================================
-
-    detector_exit_handler = (
-        RegisterEventHandler(
-            OnProcessExit(
-                target_action=person_detector,
-
-                on_exit=[
-                    EmitEvent(
-                        event=Shutdown(
-                            reason=(
-                                "Person detector exited"
-                            )
-                        )
-                    )
-                ],
-            )
+    def shutdown_on_exit(node, reason):
+        return RegisterEventHandler(
+            OnProcessExit(target_action=node, on_exit=[EmitEvent(event=Shutdown(reason=reason))])
         )
-    )
 
-    fusion_exit_handler = (
-        RegisterEventHandler(
-            OnProcessExit(
-                target_action=person_follower_fusion,
+    handlers = [
+        shutdown_on_exit(person_detector, "Person detector exited"),
+        shutdown_on_exit(follower, "Follower fusion exited"),
+        shutdown_on_exit(pico_bridge, "Pico bridge exited"),
+    ]
 
-                on_exit=[
-                    EmitEvent(
-                        event=Shutdown(
-                            reason=(
-                                "Follower fusion exited"
-                            )
-                        )
-                    )
-                ],
-            )
-        )
-    )
-
-    # =========================================================
-    # LAUNCH DESCRIPTION
-    # =========================================================
-
-    return LaunchDescription(
-        [
-            # ---------------------------------------------
-            # Arguments
-            # ---------------------------------------------
-
-            camera_device_arg,
-            lidar_port_arg,
-            pico_port_arg,
-
-            target_distance_arg,
-            lidar_offset_arg,
-
-            robot_half_width_arg,
-            side_clearance_arg,
-
-            start_motor_arg,
-
-            # ---------------------------------------------
-            # Safety handlers
-            # ---------------------------------------------
-
-            detector_exit_handler,
-            fusion_exit_handler,
-
-            # ---------------------------------------------
-            # Start system
-            # ---------------------------------------------
-
-            lidar_launch,
-
-            detector_delayed,
-
-            fusion_delayed,
-
-            motor_delayed,
-        ]
-    )
+    return LaunchDescription(arguments + environment + handlers + [lidar_launch] + delayed)

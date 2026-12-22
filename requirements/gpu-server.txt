@@ -1,0 +1,2 @@
+# PLACEHOLDER (extension point, NOT implemented, not approved): remote GPU inference server.
+# Would hold CUDA torch + a network inference service. Intentionally empty so the robot runtime never pulls CUDA.

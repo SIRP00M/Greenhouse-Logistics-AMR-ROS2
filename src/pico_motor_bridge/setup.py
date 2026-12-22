@@ -22,6 +22,7 @@ setup(
     ],
 
     install_requires=['setuptools'],
+    extras_require={'test': ['pytest']},
     zip_safe=True,
 
     maintainer='poom',
@@ -34,7 +35,7 @@ setup(
     entry_points={
         'console_scripts': [
             'serial_bridge = pico_motor_bridge.serial_bridge:main',
-	    'encoder_velocity = pico_motor_bridge.encoder_velocity:main',
+                'encoder_velocity = pico_motor_bridge.encoder_velocity:main',
         ],
     },
 )

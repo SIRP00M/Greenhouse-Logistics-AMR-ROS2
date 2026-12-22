@@ -1,0 +1,43 @@
+# Base production parameters (moved verbatim from the original greenhouse_amr.launch.py so behaviour is unchanged).
+# Layering: base.yaml -> profiles/<profile>.yaml -> launch arguments. Hardware calibration values are NOT set here.
+person_detector:
+  ros__parameters:
+    width: 640
+    height: 480
+    camera_fps: 30
+    imgsz: 320
+    confidence: 0.35
+    target_fps: 10.0
+    target_strategy: largest
+    # model_path: ""  -> auto-resolved (see resolve_model_path); override with launch arg model_path:=...
+
+person_follower_fusion:
+  ros__parameters:
+    distance_deadband: 0.20
+    camera_hfov_deg: 70.0
+    target_sector_deg: 6.0
+    horizontal_deadband: 0.07
+    forward_enable_error: 0.28
+    kp_angular: 1.5
+    max_angular: 0.80
+    kp_distance: 0.35
+    min_linear: 0.20
+    max_linear: 0.30
+    avoid_trigger_distance: 0.80
+    avoid_release_distance: 1.00
+    emergency_stop_distance: 0.30
+    avoid_strafe_speed: 0.20
+    avoid_max_angular: 0.35
+    search_timeout: 6.0
+    search_angular: 0.45
+    min_confidence: 0.35
+    detection_timeout: 0.50
+    scan_timeout: 0.40
+    control_rate: 20.0
+    max_detection_latency_ms: 1500.0
+
+pico_motor_bridge:
+  ros__parameters:
+    baud: 115200
+    cmd_timeout: 0.50
+    send_rate: 20.0

@@ -1,0 +1,11 @@
+# Raspberry Pi 5 (8 GB, Ubuntu Server 24.04, headless). PROVISIONAL: values marked [tune] are NOT yet
+# measured on Pi 5 hardware (benchmark result: PENDING). No PC number may be used to justify them.
+person_detector:
+  ros__parameters:
+    warmup_runs: 20              # [tune] original default 60 costs seconds of start-up on a Pi
+    inference_threads: 3         # [tune] leave one core for bridge/follower/lidar; matches legacy OMP_NUM_THREADS=3
+    log_interval_sec: 5.0        # less console I/O
+    frame_max_age_ms: 500.0
+    camera_retry_initial_s: 0.5
+    camera_retry_max_s: 5.0
+    exit_on_camera_failure: false

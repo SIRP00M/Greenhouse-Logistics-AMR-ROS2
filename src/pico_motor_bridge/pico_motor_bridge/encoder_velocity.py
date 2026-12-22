@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
+# flake8: noqa: Q000  (this project uses double-quoted strings)
 
 import math
 import time
 
 import rclpy
+from .safe_run import run_node
 from rclpy.node import Node
 
 from std_msgs.msg import Int64MultiArray
@@ -143,22 +145,7 @@ class EncoderVelocity(Node):
 
 
 def main(args=None):
-
-    rclpy.init(args=args)
-
-    node = EncoderVelocity()
-
-    try:
-        rclpy.spin(node)
-
-    except KeyboardInterrupt:
-        pass
-
-    finally:
-        node.destroy_node()
-
-        if rclpy.ok():
-            rclpy.shutdown()
+    run_node(EncoderVelocity, args=args)
 
 
 if __name__ == '__main__':

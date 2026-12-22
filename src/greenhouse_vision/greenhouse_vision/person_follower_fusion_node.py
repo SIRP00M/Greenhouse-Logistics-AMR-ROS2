@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 
 import math
-import statistics
 import time
 
 import rclpy
@@ -10,9 +9,14 @@ from rclpy.qos import qos_profile_sensor_data
 
 from geometry_msgs.msg import Twist
 from sensor_msgs.msg import LaserScan
+from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
 from std_msgs.msg import Float32, String
 
 from greenhouse_vision_msgs.msg import PersonDetection
+
+from .lidar_sectors import ScanSectors
+from .safe_run import run_node
+from .timing import LoopTimer
 
 
 class PersonFollowerFusion(Node):
@@ -94,6 +98,7 @@ class PersonFollowerFusion(Node):
         self.declare_parameter("detection_timeout", 0.50)
         self.declare_parameter("scan_timeout", 0.40)
 
+        self.declare_parameter("max_detection_latency_ms", 1500.0)
         self.declare_parameter("control_rate", 20.0)
 
         # ====================================================
@@ -247,6 +252,14 @@ class PersonFollowerFusion(Node):
             ).value
         )
 
+        # Reject detections whose own end-to-end latency is larger than this
+        # (a slow detector must not steer the robot with an old image).
+        self.max_detection_latency_ms = float(
+            self.get_parameter(
+                "max_detection_latency_ms"
+            ).value
+        )
+
         # ====================================================
         # STATE
         # ====================================================
@@ -269,6 +282,13 @@ class PersonFollowerFusion(Node):
         self.scan = None
         self.last_scan_time = 0.0
 
+        # Vectorised, cached sector queries (identical results to the old loops)
+        self.sectors = ScanSectors(self.lidar_offset)
+        self.invalid_scan_count = 0
+        self.invalid_detection_count = 0
+        self.loop_timer = LoopTimer()
+        self.last_status_time = 0.0
+
         # Avoidance state:
         # +1 = strafe LEFT
         # -1 = strafe RIGHT
@@ -285,7 +305,7 @@ class PersonFollowerFusion(Node):
             PersonDetection,
             "/person_detection",
             self.person_callback,
-            10,
+            1,
         )
 
         self.create_subscription(
@@ -311,6 +331,12 @@ class PersonFollowerFusion(Node):
             String,
             "/follow_state",
             10,
+        )
+
+        self.status_pub = self.create_publisher(
+            DiagnosticStatus,
+            "/follower_status",
+            1,
         )
 
         self.timer = self.create_timer(
@@ -348,8 +374,23 @@ class PersonFollowerFusion(Node):
 
         self.last_detection_msg_time = now
 
+        finite = (
+            math.isfinite(msg.confidence)
+            and math.isfinite(msg.horizontal_error)
+        )
+
+        if not finite:
+            self.invalid_detection_count += 1
+
+        too_old = (
+            math.isfinite(msg.end_to_end_ms)
+            and msg.end_to_end_ms > self.max_detection_latency_ms
+        )
+
         valid = (
             msg.detected
+            and finite
+            and not too_old
             and msg.confidence >= self.min_confidence
         )
 
@@ -385,6 +426,12 @@ class PersonFollowerFusion(Node):
 
     def scan_callback(self, msg):
 
+        if not self.sectors.update(msg):
+            # Unusable geometry: treat like "no LiDAR" so the robot stops.
+            self.scan = None
+            self.invalid_scan_count += 1
+            return
+
         self.scan = msg
         self.last_scan_time = time.monotonic()
 
@@ -410,6 +457,7 @@ class PersonFollowerFusion(Node):
 
     def valid_range(self, value):
 
+        # Kept for API compatibility; the control path uses self.sectors.
         if self.scan is None:
             return False
 
@@ -454,36 +502,10 @@ class PersonFollowerFusion(Node):
         if self.scan is None:
             return []
 
-        lidar_center = (
-            self.robot_to_lidar_angle(
-                robot_angle
-            )
-        )
-
-        values = []
-
-        angle = self.scan.angle_min
-
-        for distance in self.scan.ranges:
-
-            diff = abs(
-                self.angle_difference(
-                    angle,
-                    lidar_center,
-                )
-            )
-
-            if (
-                diff <= half_width
-                and self.valid_range(distance)
-            ):
-                values.append(
-                    float(distance)
-                )
-
-            angle += self.scan.angle_increment
-
-        return values
+        return self.sectors.dynamic_sector_values(
+            robot_angle,
+            half_width,
+        ).tolist()
 
     # ========================================================
     # ROBUST NEAREST DISTANCE
@@ -495,31 +517,11 @@ class PersonFollowerFusion(Node):
         half_width_deg,
     ):
 
-        values = self.ranges_in_robot_sector(
-            math.radians(robot_angle_deg),
-            math.radians(half_width_deg),
-        )
-
-        # No returned points usually means open space.
-        if not values:
-
-            if self.scan is not None:
-                return min(
-                    float(self.scan.range_max),
-                    8.0,
-                )
-
-            return 8.0
-
-        values.sort()
-
-        # Don't trust one single noisy point.
-        nearest = values[
-            :min(5, len(values))
-        ]
-
-        return float(
-            statistics.median(nearest)
+        # No returned points usually means open space (handled in ScanSectors).
+        # Median of the nearest points: don't trust one single noisy point.
+        return self.sectors.sector_distance(
+            robot_angle_deg,
+            half_width_deg,
         )
 
     # ========================================================
@@ -608,24 +610,9 @@ class PersonFollowerFusion(Node):
             * (self.camera_hfov / 2.0)
         )
 
-        values = self.ranges_in_robot_sector(
+        return self.sectors.person_distance(
             camera_angle,
             self.target_sector,
-        )
-
-        if len(values) < 2:
-            return None
-
-        values.sort()
-
-        nearest_group = values[
-            :min(7, len(values))
-        ]
-
-        return float(
-            statistics.median(
-                nearest_group
-            )
         )
 
     # ========================================================
@@ -1080,6 +1067,70 @@ class PersonFollowerFusion(Node):
 
     def control_loop(self):
 
+        self.loop_timer.begin()
+
+        try:
+            self._control_loop()
+        finally:
+            self.loop_timer.end()
+            self.publish_status()
+
+    def publish_status(self):
+
+        now = time.monotonic()
+
+        if now - self.last_status_time < 1.0:
+            return
+
+        self.last_status_time = now
+
+        scan_age = (
+            now - self.last_scan_time
+            if self.last_scan_time > 0.0
+            else float("inf")
+        )
+        detection_age = (
+            now - self.last_detection_msg_time
+            if self.last_detection_msg_time > 0.0
+            else float("inf")
+        )
+
+        status = DiagnosticStatus()
+        status.name = "person_follower_fusion"
+        status.hardware_id = "follower"
+
+        healthy = (
+            scan_age <= self.scan_timeout
+            and detection_age <= self.detection_timeout
+        )
+        status.level = (
+            DiagnosticStatus.OK
+            if healthy
+            else DiagnosticStatus.WARN
+        )
+        status.message = (
+            "ok"
+            if healthy
+            else "stale sensor input"
+        )
+
+        values = {
+            "scan_age_ms": scan_age * 1000.0,
+            "detection_age_ms": detection_age * 1000.0,
+            "invalid_scan_count": self.invalid_scan_count,
+            "invalid_detection_count": self.invalid_detection_count,
+        }
+        values.update(self.loop_timer.summary_ms())
+
+        for key, value in values.items():
+            status.values.append(
+                KeyValue(key=key, value=f"{value:.3f}")
+            )
+
+        self.status_pub.publish(status)
+
+    def _control_loop(self):
+
         now = time.monotonic()
 
         # ====================================================
@@ -1197,25 +1248,12 @@ class PersonFollowerFusion(Node):
 
 def main(args=None):
 
-    rclpy.init(args=args)
-
-    node = PersonFollowerFusion()
-
-    try:
-
-        rclpy.spin(node)
-
-    except KeyboardInterrupt:
-
-        pass
-
-    finally:
-
-        node.stop()
-        node.destroy_node()
-
-        if rclpy.ok():
-            rclpy.shutdown()
+    # Publishes a zero command while the ROS context is still valid (see safe_run.py).
+    run_node(
+        PersonFollowerFusion,
+        stop_fn=lambda node: node.stop(),
+        args=args,
+    )
 
 
 if __name__ == "__main__":

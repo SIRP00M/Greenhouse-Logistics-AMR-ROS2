@@ -3,6 +3,7 @@
 import math
 
 import rclpy
+from .safe_run import run_node
 from rclpy.node import Node
 
 from std_msgs.msg import Int64MultiArray
@@ -82,6 +83,11 @@ class MecanumOdometry(Node):
         # ====================================================
         # ROS FRAMES / TOPICS
         # ====================================================
+
+        # Largest plausible tick change between two messages (0 = disabled). A bigger jump means the
+        # Pico rebooted / ENC_RESET happened / messages were lost: re-baseline instead of integrating
+        # a phantom pose jump. Not a calibration value.
+        self.declare_parameter("max_delta_ticks", 5000)
 
         self.declare_parameter(
             "ticks_topic",
@@ -193,6 +199,10 @@ class MecanumOdometry(Node):
         # ====================================================
         # GEOMETRY
         # ====================================================
+
+        self.max_delta_ticks = int(
+            self.get_parameter("max_delta_ticks").value
+        )
 
         self.half_track = (
             self.track_width / 2.0
@@ -372,6 +382,18 @@ class MecanumOdometry(Node):
         ]
 
         self.previous_ticks = raw_ticks
+
+        if (
+            self.max_delta_ticks > 0
+            and max(abs(d) for d in delta_ticks) > self.max_delta_ticks
+        ):
+            self.get_logger().warning(
+                f"Encoder jump {delta_ticks} exceeds {self.max_delta_ticks} ticks; "
+                "re-baselining (Pico reset or lost messages?)",
+                throttle_duration_sec=2.0,
+            )
+            self.previous_time = now
+            return
 
         # Apply encoder polarity correction.
         dt_fl = (
@@ -670,26 +692,7 @@ class MecanumOdometry(Node):
 
 
 def main(args=None):
-
-    rclpy.init(args=args)
-
-    node = MecanumOdometry()
-
-    try:
-
-        rclpy.spin(node)
-
-    except KeyboardInterrupt:
-
-        pass
-
-    finally:
-
-        node.destroy_node()
-
-        if rclpy.ok():
-
-            rclpy.shutdown()
+    run_node(MecanumOdometry, args=args)
 
 
 if __name__ == "__main__":

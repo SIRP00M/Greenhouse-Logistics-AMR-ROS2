@@ -1,6 +1,6 @@
 person_detector:
   ros__parameters:
-    model_path: /home/poom/Desktop/Greenhouse-Logistics-AMR-ROS2/yolo11n_ncnn_model
+    # model_path left unset: auto-resolved (param -> $AMR_MODEL_PATH -> repo checkout -> ~/amr_models)
 
     device: /dev/video0
     width: 640

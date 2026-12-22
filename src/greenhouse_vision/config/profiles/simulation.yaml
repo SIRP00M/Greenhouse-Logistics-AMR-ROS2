@@ -1,0 +1,6 @@
+# Software-only runs against the testbench (mock Pico, synthetic sensors, replayed camera). SIMULATED data.
+person_detector:
+  ros__parameters:
+    warmup_runs: 3
+    inference_threads: 0
+    log_interval_sec: 2.0

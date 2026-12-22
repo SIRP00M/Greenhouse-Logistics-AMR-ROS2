@@ -1,0 +1,6 @@
+# EXTENSION POINT ONLY - remote GPU inference is NOT implemented in Phase 1.5.
+# A future profile would add a remote-inference client and local-fallback policy here while safety nodes
+# (bridge, follower stop logic, obstacle avoidance, watchdogs) stay local and use the same interfaces.
+person_detector:
+  ros__parameters:
+    warmup_runs: 20

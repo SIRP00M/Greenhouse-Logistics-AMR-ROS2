@@ -1,0 +1,5 @@
+# Raspberry Pi 5 (aarch64, Ubuntu Server 24.04, headless) runtime. NO CUDA, NO desktop GUI, NO dev tools.
+# ARM64 wheel availability, install time, import time and speed of torch/ncnn/ultralytics are PENDING Pi validation.
+-r base.txt
+opencv-python-headless>=4.9   # deploy/pi5/install.sh swaps ultralytics' GUI opencv-python for this wheel
+# torch: default PyPI aarch64 wheel is CPU-only (ultralytics imports torch even for NCNN inference).

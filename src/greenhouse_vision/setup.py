@@ -40,11 +40,21 @@ setup(
             ),
             glob("config/*.yaml"),
         ),
+        (
+            os.path.join(
+                "share",
+                package_name,
+                "config",
+                "profiles",
+            ),
+            glob("config/profiles/*.yaml"),
+        ),
     ],
 
     install_requires=[
         "setuptools",
     ],
+    extras_require={"test": ["pytest"]},
 
     zip_safe=True,
 

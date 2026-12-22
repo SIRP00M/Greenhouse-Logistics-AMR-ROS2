@@ -1,13 +1,40 @@
 #!/usr/bin/env python3
+# flake8: noqa: Q000  (this project uses double-quoted strings)
+"""
+ROS 2 <-> Raspberry Pi Pico serial bridge (host-side safety layer).
+
+Host-side responsibilities (independent of the Pico firmware's own timeouts):
+  * Only drive when the Pico reports MODE AUTO and the link is healthy.
+  * Link health comes from *valid* telemetry (ENC / MODE / RC / PONG ...). When the Pico is silent the
+    bridge probes with PING, then declares a LINK FAULT: motion is cancelled (STOP) and driving is
+    disabled until telemetry returns.
+  * Serial read/write errors close the port and trigger bounded exponential-backoff reconnection.
+  * After a fault, reconnect or mode change to AUTO NO old command is replayed: driving resumes only
+    after the Pico reports AUTO, a hold-off has elapsed, and a NEW /cmd_vel arrived after that point.
+  * STOP is written on shutdown (SIGINT/SIGTERM) while the port is still open.
+
+Firmware-side safety (AUTO/RC timeouts, FAILSAFE, stop_all) is separate and is NOT validated here.
+"""
 
 import time
+
 import serial
 
 import rclpy
 from rclpy.node import Node
 
+from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
 from geometry_msgs.msg import Twist
 from std_msgs.msg import Int16MultiArray, Int64MultiArray, String
+from .safe_run import run_node
+
+# Link states
+DISCONNECTED = "DISCONNECTED"
+CONNECTING = "CONNECTING"
+ONLINE = "ONLINE"
+FAULT = "FAULT"
+
+VALID_STATUS_WORDS = ("PICO_READY", "PICO_AUTO_MANUAL_READY", "PONG", "ENC_RESET_OK")
 
 
 class PicoMotorBridge(Node):
@@ -31,37 +58,33 @@ class PicoMotorBridge(Node):
         self.declare_parameter("cmd_timeout", 0.50)
         self.declare_parameter("send_rate", 20.0)
 
-        self.port = str(
-            self.get_parameter("port").value
-        )
+        # Link supervision
+        self.declare_parameter("ping_after_silence", 0.30)
+        self.declare_parameter("ping_period", 0.25)
+        self.declare_parameter("telemetry_timeout", 1.00)
+        self.declare_parameter("reopen_after_fault", 3.00)
+        self.declare_parameter("reconnect_initial", 0.50)
+        self.declare_parameter("reconnect_max", 5.00)
+        self.declare_parameter("settle_time", 1.00)
+        self.declare_parameter("resume_holdoff", 0.50)
 
-        self.baud = int(
-            self.get_parameter("baud").value
-        )
+        self.port = str(self.get_parameter("port").value)
+        self.baud = int(self.get_parameter("baud").value)
+        self.max_command = int(self.get_parameter("max_command").value)
+        self.max_linear_x = float(self.get_parameter("max_linear_x").value)
+        self.max_linear_y = float(self.get_parameter("max_linear_y").value)
+        self.max_angular_z = float(self.get_parameter("max_angular_z").value)
+        self.cmd_timeout = float(self.get_parameter("cmd_timeout").value)
+        self.send_rate = float(self.get_parameter("send_rate").value)
 
-        self.max_command = int(
-            self.get_parameter("max_command").value
-        )
-
-        self.max_linear_x = float(
-            self.get_parameter("max_linear_x").value
-        )
-
-        self.max_linear_y = float(
-            self.get_parameter("max_linear_y").value
-        )
-
-        self.max_angular_z = float(
-            self.get_parameter("max_angular_z").value
-        )
-
-        self.cmd_timeout = float(
-            self.get_parameter("cmd_timeout").value
-        )
-
-        self.send_rate = float(
-            self.get_parameter("send_rate").value
-        )
+        self.ping_after_silence = float(self.get_parameter("ping_after_silence").value)
+        self.ping_period = float(self.get_parameter("ping_period").value)
+        self.telemetry_timeout = float(self.get_parameter("telemetry_timeout").value)
+        self.reopen_after_fault = float(self.get_parameter("reopen_after_fault").value)
+        self.reconnect_initial = float(self.get_parameter("reconnect_initial").value)
+        self.reconnect_max = float(self.get_parameter("reconnect_max").value)
+        self.settle_time = float(self.get_parameter("settle_time").value)
+        self.resume_holdoff = float(self.get_parameter("resume_holdoff").value)
 
         # ====================================================
         # STATE
@@ -69,102 +92,60 @@ class PicoMotorBridge(Node):
 
         self.latest_cmd = Twist()
         self.last_cmd_time = 0.0
-
         self.rx_buffer = ""
 
-        # ROS cannot drive until Pico explicitly reports AUTO
+        # ROS cannot drive until the Pico explicitly reports AUTO
         self.control_mode = "UNKNOWN"
 
-        # ====================================================
-        # SERIAL
-        # ====================================================
+        self.ser = None
+        self.link_state = DISCONNECTED
 
-        self.get_logger().info(
-            f"Opening Pico: {self.port} @ {self.baud}"
-        )
+        now = time.monotonic()
+        self.last_rx_time = 0.0            # last VALID telemetry line
+        self.last_ping_time = 0.0
+        self.fault_since = 0.0
+        self.settle_until = 0.0
+        self.next_connect_time = now
+        self.reconnect_delay = self.reconnect_initial
+        # A command is usable only if it arrived at/after this time (no replay after fault/reconnect)
+        self.resume_after = now
 
-        self.ser = serial.Serial(
-            port=self.port,
-            baudrate=self.baud,
-            timeout=0.0,
-            write_timeout=0.05,
-        )
-
-        # Pico can reset when serial opens
-        time.sleep(1.0)
-
-        try:
-            self.ser.reset_input_buffer()
-            self.ser.reset_output_buffer()
-        except Exception:
-            pass
+        # Counters for diagnostics / research logging
+        self.rx_valid_lines = 0
+        self.rx_bad_lines = 0
+        self.tx_errors = 0
+        self.rx_errors = 0
+        self.reconnect_count = 0
+        self.fault_count = 0
+        self.pings_sent = 0
+        self.last_error = ""
+        self.last_status_time = 0.0
 
         # ====================================================
         # ROS
         # ====================================================
 
-        self.create_subscription(
-            Twist,
-            "/cmd_vel",
-            self.cmd_callback,
-            10,
-        )
+        # depth 1: only the newest velocity command is meaningful
+        self.create_subscription(Twist, "/cmd_vel", self.cmd_callback, 1)
 
-        self.encoder_pub = self.create_publisher(
-            Int64MultiArray,
-            "/wheel_encoder_ticks",
-            20,
-        )
+        self.encoder_pub = self.create_publisher(Int64MultiArray, "/wheel_encoder_ticks", 20)
+        self.mode_pub = self.create_publisher(String, "/control_mode", 10)
+        self.rc_pub = self.create_publisher(Int16MultiArray, "/rc_channels", 10)
+        self.status_pub = self.create_publisher(DiagnosticStatus, "/pico_status", 1)
 
-        self.mode_pub = self.create_publisher(
-            String,
-            "/control_mode",
-            10,
-        )
+        self.create_timer(1.0 / self.send_rate, self.send_motor_command)
+        self.create_timer(0.01, self.read_serial)
+        self.create_timer(0.10, self.link_monitor)
 
-        self.rc_pub = self.create_publisher(
-            Int16MultiArray,
-            "/rc_channels",
-            10,
-        )
-
-        self.create_timer(
-            1.0 / self.send_rate,
-            self.send_motor_command,
-        )
-
-        self.create_timer(
-            0.01,
-            self.read_serial,
-        )
-
-        self.get_logger().info(
-            "============================================"
-        )
-        self.get_logger().info(
-            " PICO MANUAL / AUTO BRIDGE READY"
-        )
-        self.get_logger().info(
-            f" Port          : {self.port}"
-        )
-        self.get_logger().info(
-            f" Baud          : {self.baud}"
-        )
-        self.get_logger().info(
-            " /cmd_vel      : AUTO input"
-        )
-        self.get_logger().info(
-            " /control_mode : AUTO / IDLE / MANUAL"
-        )
-        self.get_logger().info(
-            " /rc_channels  : FlySky channels"
-        )
-        self.get_logger().info(
-            " /wheel_encoder_ticks"
-        )
-        self.get_logger().info(
-            "============================================"
-        )
+        self.get_logger().info("============================================")
+        self.get_logger().info(" PICO MANUAL / AUTO BRIDGE READY")
+        self.get_logger().info(f" Port          : {self.port}")
+        self.get_logger().info(f" Baud          : {self.baud}")
+        self.get_logger().info(" /cmd_vel      : AUTO input")
+        self.get_logger().info(" /control_mode : AUTO / IDLE / MANUAL / LINK_FAULT")
+        self.get_logger().info(" /pico_status  : link diagnostics (1 Hz)")
+        self.get_logger().info(" /wheel_encoder_ticks")
+        self.get_logger().info("============================================")
 
     # ========================================================
     # UTIL
@@ -172,10 +153,7 @@ class PicoMotorBridge(Node):
 
     @staticmethod
     def clamp(value, minimum, maximum):
-        return max(
-            minimum,
-            min(maximum, value),
-        )
+        return max(minimum, min(maximum, value))
 
     # ========================================================
     # CMD_VEL
@@ -185,26 +163,18 @@ class PicoMotorBridge(Node):
         self.latest_cmd = msg
         self.last_cmd_time = time.monotonic()
 
-    # ========================================================
-    # MECANUM MIXER
-    # ========================================================
+    def command_is_fresh(self, now):
+        """Return True only for a recent command that also arrived after the last fault/reconnect."""
+        return (
+            self.last_cmd_time != 0.0
+            and self.last_cmd_time >= self.resume_after
+            and now - self.last_cmd_time <= self.cmd_timeout
+        )
 
     def calculate_motor_commands(self):
-
-        x = (
-            self.latest_cmd.linear.x
-            / max(self.max_linear_x, 1e-6)
-        )
-
-        y = (
-            self.latest_cmd.linear.y
-            / max(self.max_linear_y, 1e-6)
-        )
-
-        z = (
-            self.latest_cmd.angular.z
-            / max(self.max_angular_z, 1e-6)
-        )
+        x = self.latest_cmd.linear.x / max(self.max_linear_x, 1e-6)
+        y = self.latest_cmd.linear.y / max(self.max_linear_y, 1e-6)
+        z = self.latest_cmd.angular.z / max(self.max_angular_z, 1e-6)
 
         x = self.clamp(x, -1.0, 1.0)
         y = self.clamp(y, -1.0, 1.0)
@@ -215,13 +185,7 @@ class PicoMotorBridge(Node):
         rl = x + y - z
         rr = x - y + z
 
-        peak = max(
-            abs(fl),
-            abs(fr),
-            abs(rl),
-            abs(rr),
-            1.0,
-        )
+        peak = max(abs(fl), abs(fr), abs(rl), abs(rr), 1.0)
 
         fl /= peak
         fr /= peak
@@ -236,59 +200,171 @@ class PicoMotorBridge(Node):
         ]
 
     # ========================================================
-    # SERIAL WRITE
+    # SERIAL LINK (open / close / reconnect)
     # ========================================================
+
+    def try_connect(self, now):
+        try:
+            self.ser = serial.Serial(
+                port=self.port,
+                baudrate=self.baud,
+                timeout=0.0,
+                write_timeout=0.05,
+            )
+        except (serial.SerialException, OSError, ValueError) as exc:
+            self.ser = None
+            self.last_error = f"open failed: {exc}"
+            self.link_state = DISCONNECTED
+            self.next_connect_time = now + self.reconnect_delay
+            self.get_logger().warning(
+                f"Cannot open {self.port} ({exc}); retry in {self.reconnect_delay:.1f}s",
+                throttle_duration_sec=5.0,
+            )
+            self.reconnect_delay = min(self.reconnect_delay * 2.0, self.reconnect_max)
+            return
+
+        # The Pico may reset when the port opens: stay quiet while it settles
+        self.link_state = CONNECTING
+        self.settle_until = now + self.settle_time
+        self.rx_buffer = ""
+        self.last_rx_time = now
+        self.control_mode = "UNKNOWN"
+        self.reconnect_delay = self.reconnect_initial
+        self.get_logger().info(f"Opened Pico: {self.port} @ {self.baud}")
+
+    def close_port(self):
+        if self.ser is not None:
+            try:
+                self.ser.close()
+            except Exception:
+                pass
+        self.ser = None
+
+    def handle_link_loss(self, reason):
+        """Port error: close, forget the mode, never replay old commands, reconnect with back-off."""
+        now = time.monotonic()
+        self.last_error = reason
+        self.close_port()
+        self.link_state = DISCONNECTED
+        self.control_mode = "UNKNOWN"
+        self.latest_cmd = Twist()
+        self.resume_after = now + self.resume_holdoff
+        self.next_connect_time = now + self.reconnect_delay
+        self.reconnect_delay = min(self.reconnect_delay * 2.0, self.reconnect_max)
+        self.reconnect_count += 1
+        self.publish_mode("LINK_FAULT")
+        self.get_logger().error(f"Serial link lost: {reason}")
 
     def write_line(self, line):
+        if self.ser is None or self.link_state in (DISCONNECTED, CONNECTING):
+            return False
 
         try:
-            self.ser.write(
-                (line.strip() + "\n").encode("utf-8")
-            )
+            self.ser.write((line.strip() + "\n").encode("utf-8"))
+            return True
 
-        except (
-            serial.SerialException,
-            serial.SerialTimeoutException,
-        ) as exc:
+        except serial.SerialTimeoutException as exc:
+            self.tx_errors += 1
+            self.last_error = f"write timeout: {exc}"
+            return False
 
-            self.get_logger().error(
-                f"Serial write failed: {exc}"
-            )
+        except (serial.SerialException, OSError) as exc:
+            self.tx_errors += 1
+            self.handle_link_loss(f"write failed: {exc}")
+            return False
 
     # ========================================================
-    # AUTO MOTOR OUTPUT
+    # LINK SUPERVISION (heartbeat)
+    # ========================================================
+
+    def link_monitor(self):
+        now = time.monotonic()
+
+        self.publish_status(now)
+
+        if self.ser is None:
+            if now >= self.next_connect_time:
+                self.try_connect(now)
+            return
+
+        if self.link_state == CONNECTING:
+            if now >= self.settle_until:
+                try:
+                    self.ser.reset_input_buffer()
+                    self.ser.reset_output_buffer()
+                except (serial.SerialException, OSError) as exc:
+                    self.handle_link_loss(f"reset failed: {exc}")
+                    return
+                self.link_state = ONLINE
+                self.last_rx_time = now
+                self.resume_after = now + self.resume_holdoff
+                self.get_logger().info("Serial link settled; waiting for Pico telemetry")
+            return
+
+        silence = now - self.last_rx_time
+
+        if (
+            silence > self.ping_after_silence
+            and now - self.last_ping_time >= self.ping_period
+        ):
+            self.last_ping_time = now
+            self.pings_sent += 1
+            self.write_line("PING")
+
+        if self.link_state == ONLINE and silence > self.telemetry_timeout:
+            self.enter_fault(now, silence)
+
+        elif (
+            self.link_state == FAULT
+            and now - self.fault_since > self.reopen_after_fault
+        ):
+            # Still silent: the file descriptor may be stale (USB re-enumeration). Re-open.
+            self.handle_link_loss("Pico silent; re-opening port")
+
+    def enter_fault(self, now, silence):
+        self.link_state = FAULT
+        self.fault_since = now
+        self.fault_count += 1
+        self.control_mode = "UNKNOWN"          # cancels driving
+        self.latest_cmd = Twist()              # drop any stored motion command
+        self.resume_after = now + self.resume_holdoff
+        self.last_error = f"no valid telemetry for {silence:.2f}s"
+        self.get_logger().error(f"PICO LINK FAULT: {self.last_error}; motion cancelled")
+        self.write_line("STOP")
+        self.publish_mode("LINK_FAULT")
+
+    def clear_fault(self, now):
+        self.link_state = ONLINE
+        # Old commands stay invalid: a NEW /cmd_vel is needed after the hold-off
+        self.latest_cmd = Twist()
+        self.resume_after = now + self.resume_holdoff
+        self.control_mode = "UNKNOWN"          # wait for an explicit MODE from the Pico
+        self.get_logger().info("Pico telemetry restored; waiting for MODE and a fresh command")
+
+    # ========================================================
+    # SEND
     # ========================================================
 
     def send_motor_command(self):
-
-        # MANUAL / IDLE = Raspberry Pi has NO motor authority
-        if self.control_mode != "AUTO":
+        if self.link_state != ONLINE or self.control_mode != "AUTO":
             return
 
         now = time.monotonic()
 
-        # AUTO failsafe
-        if (
-            self.last_cmd_time == 0.0
-            or
-            now - self.last_cmd_time > self.cmd_timeout
-        ):
+        if not self.command_is_fresh(now):
             self.write_line("STOP")
             return
 
-        fl, fr, rl, rr = (
-            self.calculate_motor_commands()
-        )
-
-        self.write_line(
-            f"MOTOR {fl} {fr} {rl} {rr}"
-        )
+        fl, fr, rl, rr = self.calculate_motor_commands()
+        self.write_line(f"MOTOR {fl} {fr} {rl} {rr}")
 
     # ========================================================
-    # SERIAL READ
+    # RECEIVE
     # ========================================================
 
     def read_serial(self):
+        if self.ser is None:
+            return
 
         try:
             waiting = self.ser.in_waiting
@@ -298,175 +374,157 @@ class PicoMotorBridge(Node):
 
             data = self.ser.read(waiting)
 
-        except serial.SerialException as exc:
-
-            self.get_logger().error(
-                f"Serial read failed: {exc}"
-            )
+        except (serial.SerialException, OSError) as exc:
+            self.rx_errors += 1
+            self.handle_link_loss(f"read failed: {exc}")
             return
 
-        if not data:
+        # Boot noise while the Pico resets is discarded
+        if not data or self.link_state == CONNECTING:
             return
 
-        self.rx_buffer += data.decode(
-            "utf-8",
-            errors="ignore",
-        )
+        self.rx_buffer += data.decode("utf-8", errors="ignore")
 
         if len(self.rx_buffer) > 8192:
             self.rx_buffer = self.rx_buffer[-4096:]
 
         while "\n" in self.rx_buffer:
-
-            line, self.rx_buffer = (
-                self.rx_buffer.split("\n", 1)
-            )
-
+            line, self.rx_buffer = self.rx_buffer.split("\n", 1)
             line = line.strip()
 
             if line:
                 self.handle_serial_line(line)
 
-    # ========================================================
-    # SERIAL PARSER
-    # ========================================================
+    def note_valid_telemetry(self):
+        now = time.monotonic()
+        self.last_rx_time = now
+        self.rx_valid_lines += 1
+
+        if self.link_state == FAULT:
+            self.clear_fault(now)
+
+    def publish_mode(self, mode):
+        msg = String()
+        msg.data = mode
+        self.mode_pub.publish(msg)
 
     def handle_serial_line(self, line):
-
         parts = line.split()
 
         if not parts:
             return
 
-        # ----------------------------------------------------
-        # ENC FL FR RL RR
-        # ----------------------------------------------------
-
-        if (
-            parts[0] == "ENC"
-            and len(parts) == 5
-        ):
-
+        if parts[0] == "ENC" and len(parts) == 5:
             try:
-                values = [
-                    int(parts[1]),
-                    int(parts[2]),
-                    int(parts[3]),
-                    int(parts[4]),
-                ]
+                values = [int(parts[1]), int(parts[2]), int(parts[3]), int(parts[4])]
             except ValueError:
+                self.rx_bad_lines += 1
                 return
 
+            self.note_valid_telemetry()
             msg = Int64MultiArray()
             msg.data = values
-
             self.encoder_pub.publish(msg)
             return
 
-        # ----------------------------------------------------
-        # MODE AUTO
-        # MODE IDLE
-        # MODE MANUAL
-        # MODE FAILSAFE
-        # ----------------------------------------------------
-
-        if (
-            parts[0] == "MODE"
-            and len(parts) >= 2
-        ):
-
+        if parts[0] == "MODE" and len(parts) >= 2:
+            self.note_valid_telemetry()
             new_mode = parts[1].upper()
 
             if new_mode != self.control_mode:
-
                 self.control_mode = new_mode
+                self.get_logger().info(f"CONTROL MODE -> {self.control_mode}")
 
-                self.get_logger().info(
-                    f"CONTROL MODE -> {self.control_mode}"
-                )
+                if new_mode == "AUTO":
+                    # Entering AUTO never inherits an older command
+                    self.resume_after = max(
+                        self.resume_after,
+                        time.monotonic() + self.resume_holdoff,
+                    )
 
-            msg = String()
-            msg.data = self.control_mode
-
-            self.mode_pub.publish(msg)
+            self.publish_mode(self.control_mode)
             return
 
-        # ----------------------------------------------------
-        # RC CH1 CH2 ... CH14
-        # ----------------------------------------------------
-
-        if (
-            parts[0] == "RC"
-            and len(parts) >= 2
-        ):
-
+        if parts[0] == "RC" and len(parts) >= 2:
             try:
-                channels = [
-                    int(value)
-                    for value in parts[1:]
-                ]
+                channels = [int(value) for value in parts[1:]]
             except ValueError:
+                self.rx_bad_lines += 1
                 return
 
+            self.note_valid_telemetry()
             msg = Int16MultiArray()
             msg.data = channels
-
             self.rc_pub.publish(msg)
             return
 
-        # ----------------------------------------------------
-        # DEBUG
-        # ----------------------------------------------------
+        if line in VALID_STATUS_WORDS:
+            self.note_valid_telemetry()
+            self.get_logger().info(f"Pico: {line}")
+            return
 
-        if line in (
-            "PICO_READY",
-            "PONG",
-            "ENC_RESET_OK",
-        ):
+        self.rx_bad_lines += 1
 
-            self.get_logger().info(
-                f"Pico: {line}"
-            )
+    # ========================================================
+    # DIAGNOSTICS
+    # ========================================================
+
+    def publish_status(self, now):
+        if now - self.last_status_time < 1.0:
+            return
+        self.last_status_time = now
+
+        status = DiagnosticStatus()
+        status.name = "pico_motor_bridge"
+        status.hardware_id = self.port
+
+        if self.link_state == ONLINE:
+            status.level = DiagnosticStatus.OK
+            status.message = "link ok"
+        elif self.link_state == CONNECTING:
+            status.level = DiagnosticStatus.WARN
+            status.message = "connecting"
+        else:
+            status.level = DiagnosticStatus.ERROR
+            status.message = self.link_state.lower()
+
+        values = {
+            "link_state": self.link_state,
+            "control_mode": self.control_mode,
+            "silence_ms": f"{(now - self.last_rx_time) * 1000.0:.0f}",
+            "rx_valid_lines": self.rx_valid_lines,
+            "rx_bad_lines": self.rx_bad_lines,
+            "tx_errors": self.tx_errors,
+            "rx_errors": self.rx_errors,
+            "pings_sent": self.pings_sent,
+            "fault_count": self.fault_count,
+            "reconnect_count": self.reconnect_count,
+            "last_error": self.last_error,
+        }
+        for key, value in values.items():
+            status.values.append(KeyValue(key=key, value=str(value)))
+
+        self.status_pub.publish(status)
 
     # ========================================================
     # SHUTDOWN
     # ========================================================
 
     def destroy_node(self):
-
         try:
-            self.write_line("STOP")
-            time.sleep(0.05)
+            if self.ser is not None and self.ser.is_open:
+                self.ser.write(b"STOP\n")
+                self.ser.flush()
+                time.sleep(0.05)
         except Exception:
             pass
 
-        try:
-            if self.ser.is_open:
-                self.ser.close()
-        except Exception:
-            pass
-
+        self.close_port()
         return super().destroy_node()
 
 
 def main(args=None):
-
-    rclpy.init(args=args)
-
-    node = PicoMotorBridge()
-
-    try:
-        rclpy.spin(node)
-
-    except KeyboardInterrupt:
-        pass
-
-    finally:
-
-        node.destroy_node()
-
-        if rclpy.ok():
-            rclpy.shutdown()
+    run_node(PicoMotorBridge, args=args)
 
 
 if __name__ == "__main__":

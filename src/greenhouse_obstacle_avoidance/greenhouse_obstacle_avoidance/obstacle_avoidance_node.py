@@ -2,11 +2,14 @@
 
 import math
 
+import numpy as np
 import rclpy
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
+
+from .safe_run import run_node
 
 
 class ObstacleAvoidanceNode(Node):
@@ -65,6 +68,10 @@ class ObstacleAvoidanceNode(Node):
 
         self.latest_scan = None
         self.last_scan_time = None
+
+        # Per-geometry cache: relative beam angles (exact original math, computed once)
+        self._geometry = None
+        self._relative_angles = None
         self.previous_state = None
 
         self.scan_subscriber = self.create_subscription(
@@ -109,66 +116,55 @@ class ObstacleAvoidanceNode(Node):
         """แปลงมุมให้อยู่ในช่วง -180 ถึง 180 องศา"""
         return (angle + 180.0) % 360.0 - 180.0
 
+    def _relative_angles_for(self, scan: LaserScan):
+        """Beam angle relative to the robot front, in degrees (cached per scan geometry)."""
+        geometry = (
+            len(scan.ranges),
+            scan.angle_min,
+            scan.angle_increment,
+        )
+
+        if geometry != self._geometry:
+            self._relative_angles = np.array(
+                [
+                    self.wrap_angle_degrees(
+                        math.degrees(
+                            scan.angle_min
+                            + index * scan.angle_increment
+                        )
+                        - self.front_angle_offset_deg
+                    )
+                    for index in range(len(scan.ranges))
+                ]
+            )
+            self._geometry = geometry
+
+        return self._relative_angles
+
     def get_sector_distances(self, scan: LaserScan):
-        front_distances = []
-        left_distances = []
-        right_distances = []
+        """Nearest valid range in the front / left / right sectors (all beams used)."""
+        ranges = np.asarray(scan.ranges, dtype=np.float64)
 
-        valid_points = 0
-
-        for index, distance in enumerate(scan.ranges):
-
-            if not math.isfinite(distance):
-                continue
-
-            if distance < scan.range_min:
-                continue
-
-            if distance > scan.range_max:
-                continue
-
-            valid_points += 1
-
-            angle_radians = (
-                scan.angle_min
-                + index * scan.angle_increment
-            )
-
-            angle_degrees = math.degrees(angle_radians)
-
-            relative_angle = self.wrap_angle_degrees(
-                angle_degrees - self.front_angle_offset_deg
-            )
-
-            # พื้นที่ด้านหน้า
-            if abs(relative_angle) <= self.front_half_angle_deg:
-                front_distances.append(distance)
-
-            # พื้นที่ด้านซ้าย
-            if 25.0 <= relative_angle <= 85.0:
-                left_distances.append(distance)
-
-            # พื้นที่ด้านขวา
-            if -85.0 <= relative_angle <= -25.0:
-                right_distances.append(distance)
-
-        front = (
-            min(front_distances)
-            if front_distances
-            else math.inf
+        valid = (
+            np.isfinite(ranges)
+            & (ranges >= scan.range_min)
+            & (ranges <= scan.range_max)
         )
 
-        left = (
-            min(left_distances)
-            if left_distances
-            else math.inf
-        )
+        valid_points = int(valid.sum())
 
-        right = (
-            min(right_distances)
-            if right_distances
-            else math.inf
-        )
+        if valid_points == 0:
+            return math.inf, math.inf, math.inf, 0
+
+        relative = self._relative_angles_for(scan)
+
+        def nearest(mask):
+            selected = ranges[valid & mask]
+            return float(selected.min()) if selected.size else math.inf
+
+        front = nearest(np.abs(relative) <= self.front_half_angle_deg)
+        left = nearest((relative >= 25.0) & (relative <= 85.0))
+        right = nearest((relative >= -85.0) & (relative <= -25.0))
 
         return front, left, right, valid_points
 
@@ -353,24 +349,12 @@ class ObstacleAvoidanceNode(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-
-    node = ObstacleAvoidanceNode()
-
-    try:
-        rclpy.spin(node)
-
-    except KeyboardInterrupt:
-        node.get_logger().info(
-            'Keyboard interrupt received'
-        )
-
-    finally:
-        node.emergency_stop()
-        node.destroy_node()
-
-        if rclpy.ok():
-            rclpy.shutdown()
+    # Zero command is sent while the ROS context is still valid (see safe_run.py).
+    run_node(
+        ObstacleAvoidanceNode,
+        stop_fn=lambda node: node.publish_velocity(0.0, 0.0),
+        args=args,
+    )
 
 
 if __name__ == '__main__':

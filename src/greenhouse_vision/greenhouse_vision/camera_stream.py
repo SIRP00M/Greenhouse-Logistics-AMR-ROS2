@@ -1,4 +1,16 @@
 #!/usr/bin/env python3
+"""Latest-frame camera capture with health diagnostics and bounded recovery.
+
+Design (unchanged from the original): a dedicated thread reads the camera and keeps ONLY the latest
+frame (no Python queue, nothing accumulates). Backend order: OpenCV+GStreamer, then V4L2 (MJPG).
+
+Added for production stabilisation (Phase 1.5):
+  * explicit state machine: OPENING -> OK -> RECOVERING -> FAILED (and back to OK on recovery)
+  * bounded recovery after capture failure / unplug: exponential back-off between re-open attempts,
+    never a busy loop; attempts are bounded when `max_recovery_attempts` > 0
+  * status() snapshot for diagnostics (state, frame age, failure counters, reconnect count)
+  * frame freshness helper so consumers never process an old image as if it were new
+"""
 
 import subprocess
 import threading
@@ -8,17 +20,14 @@ from collections import deque
 import cv2
 
 
+class CameraState:
+    OPENING = "OPENING"
+    OK = "OK"
+    RECOVERING = "RECOVERING"
+    FAILED = "FAILED"
+
+
 class LatestFrameCamera:
-    """
-    อ่านภาพจากกล้องใน Thread แยก และเก็บเฉพาะเฟรมล่าสุด
-
-    ไม่มีการสะสมเฟรมใน Queue ฝั่ง Python
-    เฟรมใหม่จะเขียนทับเฟรมเก่าเสมอ
-
-    Backend:
-    1. ลอง OpenCV + GStreamer ก่อน
-    2. ถ้าเปิดไม่ได้ fallback ไป V4L2
-    """
 
     def __init__(
         self,
@@ -26,6 +35,10 @@ class LatestFrameCamera:
         width: int = 640,
         height: int = 480,
         fps: int = 30,
+        max_consecutive_failures: int = 30,
+        retry_initial_s: float = 0.5,
+        retry_max_s: float = 5.0,
+        max_recovery_attempts: int = 0,
     ) -> None:
 
         self.device = device
@@ -33,10 +46,13 @@ class LatestFrameCamera:
         self.height = height
         self.fps = fps
 
-        # ====================================================
-        # GStreamer pipeline
-        # ====================================================
+        self.max_consecutive_failures = max(1, int(max_consecutive_failures))
+        self.retry_initial_s = float(retry_initial_s)
+        self.retry_max_s = float(retry_max_s)
+        # 0 = keep retrying forever (with back-off); >0 = give up after N consecutive attempts
+        self.max_recovery_attempts = int(max_recovery_attempts)
 
+        # GStreamer pipeline (used only when OpenCV was built with GStreamer)
         self.pipeline = (
             f"v4l2src device={self.device} ! "
             f"image/jpeg,width={self.width},height={self.height},"
@@ -64,20 +80,23 @@ class LatestFrameCamera:
         self.capture_timestamps = deque(maxlen=120)
 
         self.read_failures = 0
+        self.total_read_failures = 0
+        self.reconnect_count = 0
+        self.recovery_attempts = 0
         self.error = None
+        self.last_error_text = ""
 
         self.backend = None
+        self.state = CameraState.OPENING
 
     # ========================================================
     # Camera controls
     # ========================================================
 
     def _disable_dynamic_framerate(self) -> None:
-        """
-        ป้องกันกล้องลดตัวเองจาก 30 FPS เหลือ 15 FPS
-        เมื่อ Auto Exposure ทำงาน
+        """Stop the camera from dropping 30 -> 15 FPS when auto exposure kicks in.
 
-        ถ้ากล้องไม่รองรับ control นี้ จะ warning แล้วทำงานต่อ
+        Missing v4l2-ctl or an unsupported control only produces a warning.
         """
 
         command = [
@@ -87,7 +106,6 @@ class LatestFrameCamera:
         ]
 
         try:
-
             result = subprocess.run(
                 command,
                 capture_output=True,
@@ -97,7 +115,6 @@ class LatestFrameCamera:
             )
 
             if result.returncode != 0:
-
                 print(
                     "[CAMERA WARNING] "
                     "Cannot disable dynamic framerate:",
@@ -105,7 +122,6 @@ class LatestFrameCamera:
                 )
 
         except (FileNotFoundError, subprocess.TimeoutExpired) as error:
-
             print(
                 "[CAMERA WARNING] "
                 "v4l2 control failed:",
@@ -116,17 +132,12 @@ class LatestFrameCamera:
     # Open camera
     # ========================================================
 
-    def start(self) -> None:
+    def _open(self) -> None:
+        """Open the capture device. Raises RuntimeError if it cannot be opened."""
 
         self._disable_dynamic_framerate()
 
-        # ====================================================
-        # Try GStreamer first
-        # ====================================================
-
         print("[CAMERA] Trying GStreamer backend...")
-        print("[CAMERA] Pipeline:")
-        print(self.pipeline)
 
         self.cap = cv2.VideoCapture(
             self.pipeline,
@@ -134,166 +145,148 @@ class LatestFrameCamera:
         )
 
         if self.cap.isOpened():
-
             self.backend = "GStreamer"
+            print("[CAMERA] Opened successfully using GStreamer")
+            return
 
-            print(
-                "[CAMERA] Opened successfully "
-                "using GStreamer"
+        print(
+            "[CAMERA WARNING] "
+            "OpenCV GStreamer backend unavailable "
+            "or failed to open camera."
+        )
+
+        if self.cap is not None:
+            self.cap.release()
+
+        print("[CAMERA] Falling back to V4L2...")
+
+        self.cap = cv2.VideoCapture(
+            self.device,
+            cv2.CAP_V4L2,
+        )
+
+        if not self.cap.isOpened():
+            self.cap.release()
+            self.cap = None
+            raise RuntimeError(
+                f"Cannot open camera {self.device} "
+                "using GStreamer or V4L2"
             )
 
-        else:
+        # Request MJPEG (USB webcams deliver 640x480@30 only in MJPG)
+        self.cap.set(
+            cv2.CAP_PROP_FOURCC,
+            cv2.VideoWriter_fourcc("M", "J", "P", "G"),
+        )
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+        self.cap.set(cv2.CAP_PROP_FPS, self.fps)
 
-            print(
-                "[CAMERA WARNING] "
-                "OpenCV GStreamer backend unavailable "
-                "or failed to open camera."
-            )
+        # Keep the driver queue at one frame to minimise latency
+        self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
-            if self.cap is not None:
-                self.cap.release()
+        self.backend = "V4L2"
 
-            # =================================================
-            # Fallback: V4L2
-            # =================================================
+        actual_fourcc = int(self.cap.get(cv2.CAP_PROP_FOURCC))
+        fourcc_text = "".join(
+            chr((actual_fourcc >> (8 * i)) & 0xFF) for i in range(4)
+        )
 
-            print(
-                "[CAMERA] Falling back to V4L2..."
-            )
+        print(
+            "[CAMERA] V4L2 opened: "
+            f"device={self.device} "
+            f"resolution={int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH))}"
+            f"x{int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))} "
+            f"fps={self.cap.get(cv2.CAP_PROP_FPS):.2f} "
+            f"FOURCC={fourcc_text}"
+        )
 
-            self.cap = cv2.VideoCapture(
-                self.device,
-                cv2.CAP_V4L2,
-            )
+    def start(self) -> None:
+        """Open the camera and start the capture thread (raises if the first open fails)."""
 
-            if not self.cap.isOpened():
-
-                raise RuntimeError(
-                    f"Cannot open camera {self.device} "
-                    "using GStreamer or V4L2"
-                )
-
-            # Request MJPEG
-            fourcc = cv2.VideoWriter_fourcc(
-                "M",
-                "J",
-                "P",
-                "G",
-            )
-
-            self.cap.set(
-                cv2.CAP_PROP_FOURCC,
-                fourcc,
-            )
-
-            self.cap.set(
-                cv2.CAP_PROP_FRAME_WIDTH,
-                self.width,
-            )
-
-            self.cap.set(
-                cv2.CAP_PROP_FRAME_HEIGHT,
-                self.height,
-            )
-
-            self.cap.set(
-                cv2.CAP_PROP_FPS,
-                self.fps,
-            )
-
-            # ลด latency ถ้า backend รองรับ
-            self.cap.set(
-                cv2.CAP_PROP_BUFFERSIZE,
-                1,
-            )
-
-            self.backend = "V4L2"
-
-            # =================================================
-            # Report actual camera settings
-            # =================================================
-
-            actual_width = int(
-                self.cap.get(
-                    cv2.CAP_PROP_FRAME_WIDTH
-                )
-            )
-
-            actual_height = int(
-                self.cap.get(
-                    cv2.CAP_PROP_FRAME_HEIGHT
-                )
-            )
-
-            actual_fps = self.cap.get(
-                cv2.CAP_PROP_FPS
-            )
-
-            actual_fourcc = int(
-                self.cap.get(
-                    cv2.CAP_PROP_FOURCC
-                )
-            )
-
-            fourcc_text = "".join(
-                [
-                    chr(
-                        (actual_fourcc >> (8 * i))
-                        & 0xFF
-                    )
-                    for i in range(4)
-                ]
-            )
-
-            print(
-                "[CAMERA] V4L2 opened:"
-            )
-
-            print(
-                f"[CAMERA] device={self.device}"
-            )
-
-            print(
-                f"[CAMERA] resolution="
-                f"{actual_width}x{actual_height}"
-            )
-
-            print(
-                f"[CAMERA] fps={actual_fps:.2f}"
-            )
-
-            print(
-                f"[CAMERA] FOURCC={fourcc_text}"
-            )
-
-        # ====================================================
-        # Start latest-frame thread
-        # ====================================================
+        self.state = CameraState.OPENING
+        self._open()
 
         self.stop_event.clear()
         self.error = None
         self.read_failures = 0
+        self.state = CameraState.OK
 
         self.thread = threading.Thread(
             target=self._capture_loop,
             name="greenhouse-camera-capture",
             daemon=True,
         )
-
         self.thread.start()
 
-        print(
-            f"[CAMERA] Capture thread started "
-            f"using {self.backend}"
-        )
+        print(f"[CAMERA] Capture thread started using {self.backend}")
 
     # ========================================================
-    # Capture loop
+    # Capture loop (with bounded recovery)
     # ========================================================
+
+    def _release_quietly(self) -> None:
+        if self.cap is not None:
+            try:
+                self.cap.release()
+            except Exception:
+                pass
+            self.cap = None
+
+    def _recover(self) -> bool:
+        """Re-open the camera with exponential back-off. Returns False when giving up / stopping."""
+
+        self.state = CameraState.RECOVERING
+        self._release_quietly()
+
+        delay = self.retry_initial_s
+        attempts = 0
+
+        while not self.stop_event.is_set():
+            attempts += 1
+            self.recovery_attempts += 1
+
+            # Interruptible wait: never a busy loop, and shutdown is not delayed
+            if self.stop_event.wait(delay):
+                return False
+
+            try:
+                self._open()
+            except Exception as error:
+                self.last_error_text = str(error)
+                print(
+                    f"[CAMERA WARNING] recovery attempt {attempts} failed: {error}"
+                )
+
+                if (
+                    self.max_recovery_attempts > 0
+                    and attempts >= self.max_recovery_attempts
+                ):
+                    self.state = CameraState.FAILED
+                    self.error = RuntimeError(
+                        f"Camera recovery gave up after {attempts} attempts"
+                    )
+                    return False
+
+                delay = min(delay * 2.0, self.retry_max_s)
+                continue
+
+            self.reconnect_count += 1
+            self.read_failures = 0
+            self.state = CameraState.OK
+            print("[CAMERA] Recovered")
+            return True
+
+        return False
 
     def _capture_loop(self) -> None:
 
         while not self.stop_event.is_set():
+
+            if self.cap is None:
+                if not self._recover():
+                    break
+                continue
 
             ok, frame = self.cap.read()
 
@@ -302,39 +295,37 @@ class LatestFrameCamera:
             if not ok or frame is None:
 
                 self.read_failures += 1
+                self.total_read_failures += 1
 
-                if self.read_failures >= 30:
-
-                    self.error = RuntimeError(
-                        "Camera failed to provide "
-                        "30 consecutive frames"
+                if self.read_failures >= self.max_consecutive_failures:
+                    self.last_error_text = (
+                        f"{self.read_failures} consecutive failed reads"
                     )
+                    if not self._recover():
+                        break
+                    continue
 
-                    self.stop_event.set()
-
-                time.sleep(0.005)
-
+                # Bounded, growing pause (10 ms .. 100 ms): no busy loop on a dead device
+                self.stop_event.wait(min(0.1, 0.01 * self.read_failures))
                 continue
 
             self.read_failures = 0
 
             with self.lock:
-
                 self.latest_frame = frame
-
                 self.latest_timestamp = timestamp
-
                 self.latest_sequence += 1
+                self.capture_timestamps.append(timestamp)
 
-                self.capture_timestamps.append(
-                    timestamp
-                )
+        if self.state != CameraState.FAILED and not self.stop_event.is_set():
+            self.state = CameraState.FAILED
 
     # ========================================================
     # Latest frame
     # ========================================================
 
     def get_latest(self):
+        """(sequence, capture_timestamp, frame) of the newest frame, or None."""
 
         with self.lock:
 
@@ -347,6 +338,29 @@ class LatestFrameCamera:
                 self.latest_frame,
             )
 
+    def frame_age_s(self) -> float:
+        """Seconds since the newest frame was captured (inf if none yet)."""
+
+        with self.lock:
+            if self.latest_frame is None:
+                return float("inf")
+            return time.perf_counter() - self.latest_timestamp
+
+    def status(self) -> dict:
+        """Diagnostic snapshot (cheap, thread-safe enough for 1 Hz reporting)."""
+
+        return {
+            "state": self.state,
+            "backend": self.backend or "none",
+            "frame_age_s": self.frame_age_s(),
+            "consecutive_failures": self.read_failures,
+            "total_read_failures": self.total_read_failures,
+            "reconnect_count": self.reconnect_count,
+            "recovery_attempts": self.recovery_attempts,
+            "capture_fps": self.get_capture_fps(),
+            "last_error": self.last_error_text,
+        }
+
     # ========================================================
     # Wait for camera
     # ========================================================
@@ -356,10 +370,7 @@ class LatestFrameCamera:
         timeout: float = 5.0,
     ):
 
-        deadline = (
-            time.perf_counter()
-            + timeout
-        )
+        deadline = time.perf_counter() + timeout
 
         while time.perf_counter() < deadline:
 
@@ -384,24 +395,17 @@ class LatestFrameCamera:
     def get_capture_fps(self) -> float:
 
         with self.lock:
-            timestamps = list(
-                self.capture_timestamps
-            )
+            timestamps = list(self.capture_timestamps)
 
         if len(timestamps) < 2:
             return 0.0
 
-        elapsed = (
-            timestamps[-1]
-            - timestamps[0]
-        )
+        elapsed = timestamps[-1] - timestamps[0]
 
         if elapsed <= 0:
             return 0.0
 
-        return (
-            len(timestamps) - 1
-        ) / elapsed
+        return (len(timestamps) - 1) / elapsed
 
     # ========================================================
     # Shutdown
@@ -412,17 +416,9 @@ class LatestFrameCamera:
         self.stop_event.set()
 
         if self.thread is not None:
-
-            self.thread.join(
-                timeout=2.0
-            )
-
+            self.thread.join(timeout=2.0)
             self.thread = None
 
-        if self.cap is not None:
-
-            self.cap.release()
-
-            self.cap = None
+        self._release_quietly()
 
         print("[CAMERA] Stopped")

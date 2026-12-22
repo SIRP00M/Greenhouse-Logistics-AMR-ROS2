@@ -27,6 +27,7 @@ setup(
     install_requires=[
         "setuptools",
     ],
+    extras_require={'test': ['pytest']},
 
     zip_safe=True,
 

@@ -1,0 +1,27 @@
+# TEMPLATE. Render with deploy/pi5/render_service.sh (fills the @...@ placeholders). Not enabled by default.
+# Validate on the bench (wheels off the ground) before `systemctl enable`.
+[Unit]
+Description=Greenhouse AMR (headless, pi5_standalone)
+After=network.target
+
+[Service]
+Type=simple
+User=@AMR_USER@
+Environment=HOME=@AMR_HOME@
+Environment=AMR_REPO=@AMR_REPO@
+Environment=AMR_VENV=@AMR_VENV@
+Environment=AMR_DEPS=@AMR_DEPS@
+Environment=ROS_LOCALHOST_ONLY=1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/bin/bash -c '. "$AMR_REPO/scripts/amr_env.sh" && exec ros2 launch greenhouse_vision greenhouse_amr.launch.py profile:=pi5_standalone research_logger:=true result_class:=bench'
+# SIGINT first: launch relays it and every node publishes its zero command / STOP before exiting
+KillSignal=SIGINT
+TimeoutStopSec=15
+Restart=on-failure
+RestartSec=5
+# Never restart-loop a robot: after 3 failures in 2 minutes stay down for a human
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Install]
+WantedBy=multi-user.target
