@@ -6,7 +6,7 @@ from nav_msgs.msg import Odometry
 from std_msgs.msg import String
 from amr_testbench.drivetrain import DrivetrainConfig, VirtualDrivetrain
 from amr_testbench.mock_pico import MockPico, MockConfig, Faults
-from ros_helpers import Bench, Proc, wait_for
+from ros_helpers import Bench, Proc, wait_for, stop_all
 
 LOGDIR = pathlib.Path("/tmp/amr_testbench_logs"); LOGDIR.mkdir(exist_ok=True)
 
@@ -28,8 +28,10 @@ def run_case(request, tw, secs, enc_dir=(1, 1, 1, 1), odom_dirs=(1, 1, 1, 1)):
         yaw = 2 * math.atan2(o.orientation.z, o.orientation.w)
         return (o.position.x, o.position.y, yaw), (mock.dt.x - x0, mock.dt.y - y0, mock.dt.theta - th0)
     finally:
-        for p in pr: p.interrupt()
-        b.close(); mock.stop()
+        try:
+            stop_all(*pr)
+        finally:
+            b.close(); mock.stop()
 
 
 def tw(x=0.0, y=0.0, z=0.0):
@@ -54,19 +56,46 @@ def test_encoder_direction_mismatch_is_detected_and_fixable_by_odom_param(reques
 
 
 def test_encoder_counter_jump_does_not_teleport_pose():
-    """Pico reboot / ENC_RESET / lost messages produce a huge tick delta: odometry must re-baseline, not integrate it."""
+    """Pico reboot / ENC_RESET / lost messages produce a huge tick delta: odometry must re-baseline, not integrate it.
+
+    Positive control first (valid ticks DO move the pose, so a frozen node cannot pass), then the jump (pose must not
+    move, a fresh /odom must follow, and the node must log it), then valid ticks again (it recovered, not stuck).
+    """
     from std_msgs.msg import Int64MultiArray
+    STEP, N = 100, 20                                         # 100 ticks/msg is far below max_delta_ticks (5000)
+    JUMP = 200_000_000
     b = Bench(); b.record(Odometry, "/odom"); ticks = b.pub(Int64MultiArray, "/wheel_encoder_ticks")
-    p = Proc(["ros2", "run", "robot_odometry", "mecanum_odometry", "--ros-args", "-p", "publish_tf:=false"], LOGDIR / "odo_jump.log")
+    p = None
     try:
-        def send(v, n=15):
-            for _ in range(n):
-                m = Int64MultiArray(); m.data = list(v); ticks.publish(m); time.sleep(0.05)
-        send([0, 0, 0, 0])
-        assert wait_for(lambda: b.last("/odom") is not None, 8)
-        send([200_000_000] * 4, 3)                       # absurd jump (e.g. counter garbage)
-        send([200_000_000] * 4)
-        o = b.last("/odom").pose.pose
-        assert abs(o.position.x) < 0.5 and abs(o.position.y) < 0.5, f"pose teleported to {o.position.x:.1f},{o.position.y:.1f}"
+        p = Proc(["ros2", "run", "robot_odometry", "mecanum_odometry", "--ros-args", "-p", "publish_tf:=false"], LOGDIR / "odo_jump.log")
+        def send(base, step=0, n=15):
+            for i in range(n):
+                m = Int64MultiArray(); m.data = [base + step * i] * 4; ticks.publish(m); time.sleep(0.05)
+            return base + step * (n - 1)
+        def pos():
+            o = b.last("/odom").pose.pose.position; return o.x, o.y
+        # readiness barrier: the odometry node must be subscribed before the first tick is sent (else ticks are silently lost)
+        assert b.wait_subscribers(ticks, 20), "odometry node never subscribed to /wheel_encoder_ticks"
+        t0 = time.monotonic()
+        last = send(0)
+        assert b.wait_new("/odom", t0, 1, 8), "no /odom after baseline ticks"
+        # positive control: valid forward motion must be integrated
+        t1 = time.monotonic(); last = send(last + STEP, STEP, N)
+        assert b.wait_new("/odom", t1, 1, 5), "no fresh /odom after valid motion"
+        x_ctrl, y_ctrl = pos()
+        assert x_ctrl > 0.1, f"positive control failed: valid ticks produced x={x_ctrl:.3f} (odometry not integrating)"
+        # stimulus: absurd jump (e.g. counter garbage), then the counter keeps reporting the new value
+        t2 = time.monotonic(); last = send(JUMP, 0, 15)
+        assert b.wait_new("/odom", t2, 1, 5), "no fresh /odom after the jump stimulus"   # post-stimulus sample, not a stale one
+        assert "Encoder jump" in (LOGDIR / "odo_jump.log").read_text(errors="replace"), "node never saw the jump (stimulus lost)"
+        x_j, y_j = pos()
+        assert abs(x_j - x_ctrl) < 0.02 and abs(y_j - y_ctrl) < 0.02, f"pose moved on a counter jump: ({x_ctrl:.3f},{y_ctrl:.3f}) -> ({x_j:.3f},{y_j:.3f})"
+        # recovery: valid ticks after the re-baseline are integrated again
+        t3 = time.monotonic(); send(last + STEP, STEP, N)
+        assert b.wait_new("/odom", t3, 1, 5), "no fresh /odom after recovery ticks"
+        assert pos()[0] > x_j + 0.1, "odometry did not resume integrating after the re-baseline"
     finally:
-        p.interrupt(); b.close()
+        try:
+            if p is not None: stop_all(p)
+        finally:
+            b.close()

@@ -108,12 +108,14 @@ def test_rendered_service_has_no_fixed_user_or_parent_dir():
     assert "@AMR_" not in out and "amr_ws" not in out
 
 
-def test_install_plan_is_side_effect_free_and_portable():
-    env = clean_env(AMR_REPO=str(REPO))
-    r = subprocess.run(["bash", str(SCRIPTS / "install.sh"), "--plan"], capture_output=True, text=True, timeout=60, env=env)
-    assert r.returncode == 0 and "[run ]" not in r.stdout
+def test_install_plan_is_side_effect_free_and_portable(tmp_path):
+    from deploy_helpers import FakeHost                         # fake aarch64 Ubuntu 24.04 host: the installer refuses every other platform
+    h = FakeHost(tmp_path)
+    r = h.run(SCRIPTS / "install.sh", "--plan")
+    assert r.returncode == 0 and "[run ]" not in r.stdout, r.stderr
     assert "amr_ws" not in r.stdout.replace(str(REPO), "")          # no fixed parent dir apart from this checkout's own path
-    assert subprocess.run(["bash", str(SCRIPTS / "install.sh"), "--bogus"], capture_output=True, env=env).returncode == 2
+    assert h.log() == ""
+    assert h.run(SCRIPTS / "install.sh", "--bogus").returncode == 2
 
 
 @pytest.mark.parametrize("script", sorted(str(p.relative_to(REPO)) for d in ("scripts", "deploy", "testbench", "provisioning")

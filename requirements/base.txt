@@ -1,7 +1,10 @@
 # Shared Python dependencies (PC and Pi). Version RANGES on purpose: exact x86-64 pins live in
 # pins-x86_64-wsl.lock.txt as evidence and must NOT be applied blindly to ARM64.
 # ROS python packages (rclpy, tf2, cv_bridge...) come from apt/ROS, not from here.
+# ultralytics is deliberately NOT here: pi5.txt / dev.txt install the OFFICIAL headless distribution
+# `ultralytics-opencv-headless` (same `ultralytics` module, depends on opencv-python-headless). Installing the standard
+# `ultralytics` too would add the GUI `opencv-python` as a second cv2 provider.
 pyserial>=3.5
 numpy>=1.26
 ncnn>=1.0
-ultralytics>=8.4,<9      # tested: 8.4.251 (x86-64). NCNN model metadata: 8.4.77
+packaging            # used by deploy/pi5/verify_env.sh to check installed versions against the constraint files

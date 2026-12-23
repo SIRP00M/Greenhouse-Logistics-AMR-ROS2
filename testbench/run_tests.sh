@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export AMR_RESULTS="${AMR_RESULTS:-$HERE/../results}"
 RUN=$(date -u +%Y%m%dT%H%M%SZ)_testbench_suite
 OUT="$AMR_RESULTS/sim/$RUN"; mkdir -p "$OUT"
-"$HERE/run_env.sh" python - "$OUT" "$@" <<'PY'
+bash "$HERE/run_env.sh" python - "$OUT" "$@" <<'PY'
 import os, sys, subprocess, time, shutil, pathlib
 from amr_testbench import runlog
 out, args = sys.argv[1], sys.argv[2:]

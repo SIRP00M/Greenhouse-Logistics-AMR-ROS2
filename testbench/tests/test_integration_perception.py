@@ -7,7 +7,7 @@ from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 from greenhouse_vision_msgs.msg import PersonDetection
 from amr_testbench.synthetic import make_scan, make_person, person_bearing_deg
-from ros_helpers import Bench, Proc, wait_for
+from ros_helpers import Bench, Proc, wait_for, stop_all
 
 LOGDIR = pathlib.Path("/tmp/amr_testbench_logs"); LOGDIR.mkdir(exist_ok=True)
 
@@ -27,22 +27,56 @@ class Feeder:
             if self.person is not None: self.pp.publish(self.person)
             time.sleep(1 / self.hz)
 
-    def stop(self): self._run = False
+    def stop(self): self._run = False; self.th.join(2)
+
+
+def _teardown(b, f, p):
+    """Stop everything that was started (any of f/p may be None if setup failed early); leaked process group fails the test."""
+    try:
+        if f is not None: f.stop()
+    finally:
+        try:
+            if p is not None: stop_all(p)
+        finally:
+            b.close()
+
+
+def stop_and_expect_zero(b, p, sig):
+    """Robot must be commanding motion BEFORE the signal; a NEW zero Twist must be received AFTER it. Returns the exit code."""
+    cmds, _ = window(b, 1.0)
+    assert any(c.linear.x != 0 or c.linear.y != 0 or c.angular.z != 0 for c in cmds), "precondition: nonzero command before the signal"
+    assert time.monotonic() - b.msgs["/cmd_vel"][-1][0] < 0.5, "precondition: command stream must be live at signal time"
+    t_sig = time.monotonic()
+    rc = p.interrupt(sig=sig)
+    zero = lambda m: m.linear.x == 0 and m.linear.y == 0 and m.angular.z == 0
+    assert wait_for(lambda: any(zero(m) for m in b.since("/cmd_vel", t_sig)), 3), "no NEW zero Twist received after the signal"
+    after = b.since("/cmd_vel", t_sig)
+    assert zero(after[-1]), "last command after the signal is not zero"
+    assert not p.forced, "node had to be SIGKILLed (shutdown hung)"
+    return rc
 
 
 @pytest.fixture
 def fusion(request):
     b = Bench(); b.record(Twist, "/cmd_vel"); b.record(String, "/follow_state")
-    f = Feeder(b)
-    p = Proc(["ros2", "run", "greenhouse_vision", "person_follower_fusion"], LOGDIR / f"fusion_{request.node.name}.log")
-    time.sleep(2.0)
-    yield b, f, p
-    f.stop(); p.interrupt(); b.close()
+    f = p = None
+    try:
+        f = Feeder(b)
+        p = Proc(["ros2", "run", "greenhouse_vision", "person_follower_fusion"], LOGDIR / f"fusion_{request.node.name}.log")
+        # readiness barrier (replaces sleep(2.0)): node subscribed to both inputs AND has produced its first state + command
+        assert wait_for(lambda: f.ps.get_subscription_count() >= 1 and f.pp.get_subscription_count() >= 1
+                        and b.last("/follow_state") is not None and b.last("/cmd_vel") is not None, 30), "fusion node never became ready"
+        yield b, f, p
+    finally:                                              # runs even if the readiness assertion above failed
+        _teardown(b, f, p)
 
 
 def window(b, secs=1.0):
     t0 = time.monotonic(); time.sleep(secs)
-    return b.since("/cmd_vel", t0), [s.data for s in b.since("/follow_state", t0)]
+    cmds, states = b.since("/cmd_vel", t0), [s.data for s in b.since("/follow_state", t0)]
+    assert cmds, "no /cmd_vel received in window (vacuous assertions below would pass)"
+    if "/follow_state" in b.msgs: assert states, "no /follow_state received in window"
+    return cmds, states
 
 
 def test_no_inputs_is_stationary_and_reports_no_lidar(fusion):
@@ -121,9 +155,7 @@ def test_shutdown_publishes_zero_command(fusion, sig):
     b, f, p = fusion
     f.scan = make_scan([(0.0, 6.0, 3.0)]); f.person = make_person()
     window(b, 1.0)
-    moving = b.last("/cmd_vel")
-    assert moving.linear.x > 0, "precondition: robot must be commanding motion before the signal"
-    rc = p.interrupt(sig=sig); time.sleep(0.3)
+    rc = stop_and_expect_zero(b, p, sig)
     last = b.last("/cmd_vel")
     # SIGTERM also kills the `ros2 run` wrapper (rc -15); the evidence is the received zero Twist + no hang
     assert rc in (0, -signal.SIGTERM) and (sig == signal.SIGTERM or rc == 0), f"unclean exit code {rc}"
@@ -132,11 +164,16 @@ def test_shutdown_publishes_zero_command(fusion, sig):
 
 @pytest.fixture
 def avoid(request):
-    b = Bench(); b.record(Twist, "/cmd_vel"); f = Feeder(b)
-    p = Proc(["ros2", "run", "greenhouse_obstacle_avoidance", "obstacle_avoidance"], LOGDIR / f"avoid_{request.node.name}.log")
-    time.sleep(1.5)
-    yield b, f, p
-    f.stop(); p.interrupt(); b.close()
+    b = Bench(); b.record(Twist, "/cmd_vel")
+    f = p = None
+    try:
+        f = Feeder(b)
+        p = Proc(["ros2", "run", "greenhouse_obstacle_avoidance", "obstacle_avoidance"], LOGDIR / f"avoid_{request.node.name}.log")
+        # readiness barrier (replaces sleep(1.5)): node subscribed to /scan and publishing /cmd_vel
+        assert wait_for(lambda: f.ps.get_subscription_count() >= 1 and b.last("/cmd_vel") is not None, 30), "avoidance node never became ready"
+        yield b, f, p
+    finally:
+        _teardown(b, f, p)
 
 
 def test_avoidance_clear_path_goes_forward_blocked_path_stops(avoid):
@@ -169,8 +206,7 @@ def test_avoidance_shutdown_publishes_zero_command(avoid, sig):
     b, f, p = avoid
     f.scan = make_scan([], lidar_offset_deg=0.0, background=6.0)
     window(b, 1.0)
-    assert b.last("/cmd_vel").linear.x > 0
-    rc = p.interrupt(sig=sig); time.sleep(0.3)
+    rc = stop_and_expect_zero(b, p, sig)
     last = b.last("/cmd_vel")
     assert rc in (0, -signal.SIGTERM)  # None would mean it hung and was SIGKILLed
     assert last.linear.x == 0 and last.linear.y == 0 and last.angular.z == 0

@@ -1,0 +1,6 @@
+# CPU-only torch/torchvision, installed FIRST and ONLY from the dedicated CPU wheel index (never from PyPI, no extra-index-url):
+#   pip install --isolated --only-binary=:all: --no-deps --index-url https://download.pytorch.org/whl/cpu -r requirements/torch-cpu.txt
+# (scripts/install_python_deps.sh does exactly this.) Same versions resolved for aarch64 (Pi 5, Phase 2C) and x86_64 (PC).
+# constraints-cpu.txt pins the same versions for the second step, so PyPI's CUDA builds can never satisfy them.
+torch==2.16.0+cpu
+torchvision==0.29.2+cpu

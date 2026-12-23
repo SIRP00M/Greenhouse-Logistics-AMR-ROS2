@@ -1,0 +1,5 @@
+# Pi 5 (aarch64, Ubuntu 24.04, ROS 2 Jazzy). Validated on the Pi in Phase 2C.2 / 2C.3 (simulation only, no physical hardware).
+# numpy<2: keep ROS Jazzy's system numpy (1.26.4) visible instead of shadowing it inside the venv.
+numpy<2
+opencv-python-headless==4.11.0.86   # newest release that still supports numpy 1.x
+ultralytics-platform==0.2.14        # transitive dependency of ultralytics-opencv-headless; version validated on the Pi

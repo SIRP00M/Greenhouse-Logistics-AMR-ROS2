@@ -1,0 +1,4 @@
+# Constraints shared by every profile/architecture.
+torch==2.16.0+cpu         # local version: only the CPU index carries it, PyPI cannot satisfy this pin (no silent CUDA wheel)
+torchvision==0.29.2+cpu
+setuptools<80             # colcon-core requires <80 (torch pulls 84 otherwise); PC lock used 78.1.0

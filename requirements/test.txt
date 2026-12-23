@@ -1,0 +1,5 @@
+# Python packages the testbench (testbench/run_tests.sh) needs on top of a runtime profile. Installed with
+#   scripts/install_python_deps.sh --profile <pi5|dev> --with-test     (dev.txt already includes this file)
+# ROS-side test dependencies (rosbag2 + mcap storage) are apt packages: deploy/pi5/install.sh --with-tests.
+pytest>=8
+psutil

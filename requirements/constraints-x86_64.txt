@@ -1,0 +1,4 @@
+# Development PC (x86_64, Ubuntu 24.04 / WSL2). Exact set resolved and validated in Phase 2D.2 (PC evidence only; not Pi evidence).
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+ultralytics-platform==0.2.21

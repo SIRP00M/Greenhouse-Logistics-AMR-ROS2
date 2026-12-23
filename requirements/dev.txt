@@ -1,5 +1,8 @@
-# Development / simulation PC (x86-64, WSL or laptop). CPU-only torch to avoid pulling CUDA.
---extra-index-url https://download.pytorch.org/whl/cpu
+# Development / simulation PC (x86_64, WSL or laptop). CPU-only torch, same wheel set family as the Pi.
+# Install with scripts/install_python_deps.sh --profile dev (installs torch from the CPU index first; see torch-cpu.txt).
+-c constraints-cpu.txt
+-c constraints-x86_64.txt
 -r base.txt
-pytest>=8
-psutil
+ultralytics-opencv-headless==8.4.251
+opencv-python-headless
+-r test.txt                            # pytest, psutil (testbench)
