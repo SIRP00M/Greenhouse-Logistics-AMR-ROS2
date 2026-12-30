@@ -1,37 +1,34 @@
 """All colours and sizes live here. Change a theme by editing this file only."""
 THEMES = {
-    "dark": dict(bg="#14181d", panel="#1d232b", border="#303945", text="#e6e9ee", muted="#9aa5b1",
-                 accent="#1f6feb", accent_text="#ffffff", field="#12161b",
-                 ok="#3fb950", warn="#d29922", error="#f85149"),
-    "light": dict(bg="#eef0f3", panel="#ffffff", border="#c9d0d8", text="#1b2128", muted="#56616d",
-                  accent="#0b5cc4", accent_text="#ffffff", field="#ffffff",
-                  ok="#1a7f37", warn="#8a5a00", error="#c4281c"),
+    "dark": dict(bg="#24292e", panel="#1a1f23", border="#56636c", text="#dbe2e5", muted="#8e9ba3",
+                 accent="#e89a2c", accent_text="#1a1206", field="#13171a",
+                 ok="#7fd1c4", warn="#e89a2c", error="#e0533d"),
+    "light": dict(bg="#c9cfd3", panel="#eef1f2", border="#6d7a83", text="#161b1f", muted="#49555d",
+                  accent="#a85d00", accent_text="#ffffff", field="#ffffff",
+                  ok="#0b6b5d", warn="#8a4b00", error="#b3261e"),
 }
+current = dict(THEMES["dark"])  # read by the custom-painted widgets
 
 QSS = """
-QWidget {{ background: {bg}; color: {text}; font-family: "Segoe UI", "Leelawadee UI"; font-size: 14px; }}
-QFrame#panel {{ background: {panel}; border: 1px solid {border}; border-radius: 6px; }}
-QFrame#panel QLabel {{ background: transparent; }}
-QTabWidget::pane {{ border: none; }}
-QTabBar::tab {{ padding: 6px 16px; border-bottom: 2px solid transparent; }}
-QTabBar::tab:selected {{ border-bottom-color: {accent}; font-weight: 600; }}
-QLabel#title {{ font-size: 20px; font-weight: 600; }}
-QLabel#heading {{ font-size: 12px; font-weight: 600; color: {muted}; }}
-QLabel#state {{ font-weight: 600; }}
+QWidget {{ color: {text}; font-family: "Bahnschrift", "Leelawadee UI"; font-size: 14px; }}
+QWidget#root, QDialog {{ background: {bg}; }}
+QLabel {{ background: transparent; }}
+QLabel#title {{ font-size: 21px; font-weight: 700; }}
+QLabel#big {{ font-size: 26px; font-weight: 700; }}
+QLabel#heading {{ color: {muted}; }}
+QLabel#muted {{ color: {muted}; font-size: 12px; }}
 QLabel#state[level="idle"] {{ color: {muted}; }}
 QLabel#state[level="ok"] {{ color: {ok}; }}
 QLabel#state[level="warn"] {{ color: {warn}; }}
 QLabel#state[level="error"] {{ color: {error}; }}
-QLineEdit, QListWidget {{ background: {field}; border: 1px solid {border}; border-radius: 4px; padding: 6px; }}
+QLineEdit, QListWidget {{ background: {field}; border: 1px solid {border}; padding: 5px; }}
 QLineEdit:focus, QListWidget:focus {{ border: 1px solid {accent}; }}
-QListWidget::item {{ padding: 6px; }}
+QListWidget::item {{ padding: 2px 4px; }}
 QListWidget::item:selected {{ background: {accent}; color: {accent_text}; }}
-QPushButton {{ background: {panel}; border: 1px solid {border}; border-radius: 4px; padding: 7px 14px; }}
-QPushButton:hover, QPushButton:focus {{ border-color: {accent}; }}
-QPushButton#primary {{ background: {accent}; border-color: {accent}; color: {accent_text}; font-weight: 600; }}
-QPushButton:disabled, QPushButton#primary:disabled {{ background: {panel}; border-color: {border}; color: {muted}; }}
+QListWidget#log {{ border: none; font-family: "Consolas", "Leelawadee UI"; font-size: 12px; color: {accent}; }}
 """
 
 
 def stylesheet(name):
-    return QSS.format(**THEMES[name])
+    current.update(THEMES[name])
+    return QSS.format(**current)

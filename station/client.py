@@ -112,6 +112,22 @@ def run_detection(host, token, detect, on_frame, on_error, stop, reset=None):
     fetcher.join(timeout=3)
 
 
+class Changes:
+    """For the event log: report a value once it has held for `hold_s` and differs from the last report."""
+
+    def __init__(self, hold_s=0.5):
+        self.hold_s = hold_s
+        self.pending, self.reported = {}, {}
+
+    def update(self, key, value, now):
+        if value != self.pending.get(key, (None, 0))[0]:
+            self.pending[key] = (value, now)
+        if value is None or value == self.reported.get(key) or now - self.pending[key][1] < self.hold_s:
+            return False
+        self.reported[key] = value
+        return True
+
+
 def describe_command(vx, vy, wz):
     """Robot frame: +x forward, +y left, +z turns left."""
     parts = [name for value, name in (

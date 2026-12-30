@@ -5,83 +5,26 @@ import threading
 import time
 from collections import deque
 
-from PySide6.QtCore import QPointF, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 import client
 import theme
+from widgets import Button, Gauge, Panel, Radar
+
+STATES = {"AVOID_LEFT": "หลบซ้าย", "AVOID_RIGHT": "หลบขวา", "DISTANCE_OK": "ระยะพอดี",
+          "EMERGENCY": "หยุดฉุกเฉิน", "NO RANGE": "วัดระยะคนไม่ได้"}
 
 
-def panel(heading, *items):
-    frame = QFrame(objectName="panel")
-    box = QVBoxLayout(frame)
-    box.addWidget(QLabel(heading, objectName="heading"))
-    for item in items:
-        box.addWidget(item) if isinstance(item, QWidget) else box.addLayout(item)
-    return frame
-
-
-def field(label, secret=False):
+def field(placeholder, secret=False):
     edit = QLineEdit()
+    edit.setPlaceholderText(placeholder)
+    edit.setAccessibleName(placeholder)
     if secret:
         edit.setEchoMode(QLineEdit.Password)
-    box = QVBoxLayout()
-    caption = QLabel(label)
-    caption.setBuddy(edit)
-    box.addWidget(caption)
-    box.addWidget(edit)
-    return box, edit
-
-
-class Radar(QWidget):
-    """Top view of what the LiDAR sees: robot in the middle, front is up."""
-    RANGE_M = 4.0
-    AVOID_M = 0.8  # the follower starts avoiding here
-
-    def __init__(self):
-        super().__init__()
-        self.bins = []  # cm per bin, counter-clockwise from the front; 0 = nothing
-        self.setMinimumSize(360, 360)
-
-    def show_scan(self, bins):
-        self.bins = bins
-        self.update()
-
-    def points(self):
-        """(x, y) in pixels of every return within range."""
-        scale = (min(self.width(), self.height()) / 2 - 16) / self.RANGE_M
-        found = []
-        for i, cm in enumerate(self.bins):
-            if 0 < cm <= self.RANGE_M * 100:
-                angle = 2 * math.pi * i / len(self.bins)
-                radius = cm / 100 * scale
-                found.append((self.width() / 2 - radius * math.sin(angle),
-                              self.height() / 2 - radius * math.cos(angle), cm))
-        return found
-
-    def paintEvent(self, _):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        text = self.palette().windowText().color()
-        faint = QColor(text)
-        faint.setAlpha(70)
-        centre = QPointF(self.width() / 2, self.height() / 2)
-        scale = (min(self.width(), self.height()) / 2 - 16) / self.RANGE_M
-        for metres in range(1, int(self.RANGE_M) + 1):
-            painter.setPen(QPen(faint, 1))
-            painter.drawEllipse(centre, metres * scale, metres * scale)
-            painter.drawText(centre + QPointF(4, -metres * scale - 2), f"{metres} ม.")
-        painter.setPen(QPen(QColor("#ffb000"), 1, Qt.DashLine))
-        painter.drawEllipse(centre, self.AVOID_M * scale, self.AVOID_M * scale)
-        painter.setPen(Qt.NoPen)
-        for x, y, cm in self.points():
-            painter.setBrush(QColor("#ff5c5c") if cm <= self.AVOID_M * 100 else QColor("#3fb950"))
-            painter.drawEllipse(QPointF(x, y), 3, 3)
-        painter.setBrush(text)
-        painter.drawPolygon([centre + QPointF(0, -12), centre + QPointF(8, 8), centre + QPointF(-8, 8)])
-        painter.end()
+    return edit
 
 
 class Station(QWidget):
@@ -104,84 +47,148 @@ class Station(QWidget):
         self.heartbeat = QTimer(self, interval=5000)
         self.heartbeat.timeout.connect(self.ping)
         self.frame_times = deque(maxlen=30)
+        self.changes = client.Changes()
+        self.setObjectName("root")
+        self.setAttribute(Qt.WA_StyledBackground)
         self.setWindowTitle("AMR Station")
-        self.resize(820, 700)
+        self.resize(1150, 700)
 
-        self.state = QLabel(objectName="state", wordWrap=True)
-        theme_button = QPushButton("สลับธีม")
-        theme_button.clicked.connect(self.toggle_theme)
-        header = QHBoxLayout()
-        header.addWidget(QLabel("AMR Station", objectName="title"))
-        header.addStretch()
-        header.addWidget(theme_button)
-
-        host_box, self.host = field("ชื่อหรือ IP ของหุ่น")
+        # Page 1: connect, like a login.
+        self.host = field("ชื่อหรือ IP ของหุ่น")
         self.host.setText(self.settings.value("host", "poom.local"))
-        token_box, self.token = field("รหัสจับคู่", secret=True)
-        connect = QPushButton("เชื่อมต่อ", objectName="primary")
+        self.token = field("รหัสจับคู่", secret=True)
+        connect = Button("เชื่อมต่อ", primary=True)
         connect.clicked.connect(self.refresh)
+        self.host.returnPressed.connect(self.refresh)
         self.token.returnPressed.connect(self.refresh)
-        self.network = QLabel("ยังไม่ได้เชื่อมต่อ", wordWrap=True)
-        left = QVBoxLayout()
-        left.addWidget(panel("หุ่น", host_box, token_box, connect))
-        sensors_on = QPushButton("เปิดกล้อง + LiDAR", objectName="primary")
-        sensors_on.clicked.connect(self.open_sensors)
-        sensors_off = QPushButton("ปิด")
-        sensors_off.clicked.connect(self.close_sensors)
-        left.addWidget(panel("เช็คกล้องและ LIDAR (ไม่เปิดมอเตอร์)", sensors_on, sensors_off))
-        left.addWidget(panel("เครือข่ายของหุ่นตอนนี้", self.network))
-        left.addStretch()
+        self.login_state = QLabel(objectName="state", wordWrap=True, alignment=Qt.AlignCenter)
+        login_theme = Button("สลับธีม")
+        login_theme.clicked.connect(self.toggle_theme)
+        card = Panel(None, QLabel("AMR STATION", objectName="title", alignment=Qt.AlignCenter),
+                     QLabel("เชื่อมต่อกับหุ่น", objectName="heading", alignment=Qt.AlignCenter),
+                     QLabel("ชื่อหรือ IP ของหุ่น"), self.host, QLabel("รหัสจับคู่"), self.token,
+                     connect, self.login_state, login_theme)
+        card.box.setContentsMargins(28, 24, 28, 24)
+        card.box.setSpacing(10)
+        card.setFixedWidth(380)
+        login = QWidget()
+        centre = QVBoxLayout(login)
+        centre.addStretch()
+        centre.addWidget(card, alignment=Qt.AlignHCenter)
+        centre.addStretch()
 
-        scan = QPushButton("ค้นหาเครือข่าย")
+        # Page 2: the cockpit.
+        self.state = QLabel(objectName="state", wordWrap=True)
+        self.robot_name = QLabel(objectName="muted")
+        network_button = Button("ตั้งค่าเครือข่าย")
+        theme_button = Button("สลับธีม")
+        theme_button.clicked.connect(self.toggle_theme)
+        leave_button = Button("ตัดการเชื่อมต่อ")
+        leave_button.clicked.connect(self.leave)
+        header = QHBoxLayout()
+        header.addWidget(QLabel("AMR STATION", objectName="title"))
+        header.addSpacing(8)
+        header.addWidget(self.robot_name)
+        header.addSpacing(8)
+        header.addWidget(self.state, 1)
+        for widget in (network_button, theme_button, leave_button):
+            header.addWidget(widget)
+
+        # Page 3: network settings, in the same window.
+        self.network = QLabel("ยังไม่ได้เชื่อมต่อ", wordWrap=True)
+        scan = Button("ค้นหาเครือข่าย")
         scan.clicked.connect(self.scan)
         self.networks = QListWidget()
         self.networks.currentItemChanged.connect(
             lambda item, _: item and self.ssid.setText(item.data(Qt.UserRole)))
-        ssid_box, self.ssid = field("ชื่อเครือข่าย")
+        self.ssid = field("ชื่อเครือข่าย")
         self.ssid.setMaxLength(32)
-        password_box, self.password = field("รหัสผ่าน (เว้นว่างถ้าเคยต่อแล้วหรือไม่มีรหัส)", secret=True)
+        self.password = field("รหัสผ่าน (เว้นว่างถ้าเคยต่อแล้วหรือไม่มีรหัส)", secret=True)
         self.password.setMaxLength(63)
-        join = QPushButton("ให้หุ่นต่อเครือข่ายนี้", objectName="primary")
-        join.clicked.connect(self.join)
-        hotspot = QPushButton("ให้หุ่นปล่อย Hotspot")
-        hotspot.clicked.connect(self.hotspot)
+        join = Button("ให้หุ่นต่อเครือข่ายนี้", primary=True)
+        join.clicked.connect(lambda: self.join(join))
+        hotspot = Button("ให้หุ่นปล่อย Hotspot")
+        hotspot.clicked.connect(lambda: self.hotspot(hotspot))
         buttons = QHBoxLayout()
         buttons.addWidget(join)
         buttons.addWidget(hotspot)
-        right = panel("WI-FI ของหุ่น", scan, self.networks, ssid_box, password_box, buttons)
+        back = Button("กลับ Dashboard")
+        network_state = QLabel(objectName="state", wordWrap=True)
+        self.states = [self.login_state, self.state, network_state]
+        top = QHBoxLayout()
+        top.addWidget(back)
+        top.addWidget(network_state, 1)
+        network_page = QWidget()
+        network_box = QVBoxLayout(network_page)
+        network_box.setContentsMargins(0, 0, 0, 0)
+        network_box.addWidget(Panel(None, top))
+        network_box.addWidget(Panel("เครือข่ายของหุ่นตอนนี้", self.network))
+        network_box.addWidget(Panel("Wi-Fi ของหุ่น", scan, self.networks, self.ssid, self.password, buttons), 1)
+
+        self.video = QLabel("ยังไม่มีภาพ", alignment=Qt.AlignCenter)
+        self.video.setMinimumSize(320, 220)
+        self.video.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.detection_info = QLabel("หุ่นตรวจจับเองบน Pi", objectName="muted")
+        self.radar = Radar()
+        self.radar_info = QLabel(objectName="muted")
+        views = QHBoxLayout()
+        camera = Panel("กล้อง", self.video, note=self.detection_info)
+        camera.box.setStretch(1, 1)  # the picture gets the height, not the heading
+        views.addWidget(camera, 1)
+        views.addWidget(Panel("LiDAR  (ด้านบน = หน้าหุ่น)", self.radar, note=self.radar_info), 1)
+
+        self.follow_action = QLabel(objectName="big", wordWrap=True)
+        self.follow_info = QLabel(wordWrap=True)
+        command = Panel("คำสั่งที่โหมดตามคนให้หุ่น", self.follow_action, self.follow_info)
+        command.box.addStretch()
+        command.setFixedWidth(250)
+        self.gauges = {"vx": Gauge("หน้า / ถอย", 0.5, "ม./ว."), "vy": Gauge("ข้าง", 0.3, "ม./ว."),
+                       "wz": Gauge("หมุน", 0.8, "rad/s"), "distance": Gauge("ระยะถึงคน", 3.0, "ม.", signed=False)}
+        meters = Panel("ค่าที่วัด", *self.gauges.values())
+        meters.setFixedWidth(230)
+        self.log = QListWidget(objectName="log", wordWrap=True)
+        self.log.setFocusPolicy(Qt.NoFocus)
+
+        sensors_on = Button("เปิดกล้อง + LiDAR", primary=True)
+        sensors_on.clicked.connect(self.open_sensors)
+        self.detect_button = Button("ตรวจจับคนบนคอม")
+        self.detect_button.clicked.connect(self.toggle_detection)
+        relock = Button("ล็อกคนใหม่")
+        relock.clicked.connect(self.reset_target.set)
+        sensors_off = Button("ปิดกล้อง + LiDAR")
+        sensors_off.clicked.connect(self.close_sensors)
+        controls = Panel(None, sensors_on, self.detect_button, relock, sensors_off)
+        controls.box.addStretch()
+        controls.setFixedWidth(190)
         self.actions = [connect, scan, join, hotspot, sensors_on, sensors_off]
 
-        self.detect_button = QPushButton("เริ่มตรวจจับคนบนคอมนี้", objectName="primary")
-        self.detect_button.clicked.connect(self.toggle_detection)
-        self.video = QLabel("ยังไม่มีภาพ", alignment=Qt.AlignCenter)
-        self.video.setMinimumSize(400, 260)
-        self.detection_info = QLabel("หยุดอยู่ — หุ่นตรวจจับเองบน Pi", wordWrap=True)
-        self.follow_action = QLabel("—", objectName="title", wordWrap=True)
-        self.follow_info = QLabel("ยังไม่มีข้อมูลจากโหมดตามคน", wordWrap=True)
-        relock = QPushButton("ล็อกคนใหม่")
-        relock.clicked.connect(self.reset_target.set)
-        camera = panel("กล้องและ YOLO", self.video, self.detection_info,
-                       QLabel("โหมดตามคนสั่งให้หุ่น", objectName="heading"),
-                       self.follow_action, self.follow_info, relock, self.detect_button)
-        self.radar = Radar()
-        self.radar_info = QLabel(wordWrap=True)
-        lidar = panel("รอบตัวหุ่นจาก LIDAR (สามเหลี่ยม = หุ่น, ด้านบน = หน้า)", self.radar, self.radar_info)
-        self.tabs = tabs = QTabWidget()
-        tabs.addTab(right, "Wi-Fi")
-        tabs.addTab(camera, "กล้อง / YOLO")
-        tabs.addTab(lidar, "LiDAR")
+        bottom = QHBoxLayout()
+        bottom.addWidget(command)
+        bottom.addWidget(meters)
+        bottom.addWidget(Panel("บันทึกเหตุการณ์", self.log), 1)
+        bottom.addWidget(controls)
+        deck = QWidget()
+        deck.setLayout(bottom)
+        bottom.setContentsMargins(0, 0, 0, 0)
+        deck.setFixedHeight(200)
 
-        body = QHBoxLayout()
-        body.addLayout(left, 2)
-        body.addWidget(tabs, 3)
-        root = QVBoxLayout(self)
-        root.addLayout(header)
-        root.addWidget(self.state)
-        root.addLayout(body)
+        dashboard = QWidget()
+        root = QVBoxLayout(dashboard)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.addWidget(Panel(None, header))
+        root.addLayout(views, 1)
+        root.addWidget(deck)
+        self.pages = QStackedWidget()
+        for page in (login, dashboard, network_page):
+            self.pages.addWidget(page)
+        self.dashboard, self.network_page = dashboard, network_page
+        network_button.clicked.connect(lambda: self.pages.setCurrentWidget(network_page))
+        back.clicked.connect(lambda: self.pages.setCurrentWidget(dashboard))
+        QVBoxLayout(self).addWidget(self.pages)
 
         self.apply_theme(self.settings.value("theme", "dark"))
         self.show_follow({})
-        self.say("ใส่ที่อยู่หุ่นและรหัสจับคู่ แล้วกดเชื่อมต่อ", "idle")
+        self.say("ใส่รหัสจับคู่ แล้วกดเชื่อมต่อ", "idle")
 
     def apply_theme(self, name):
         self.theme = name if name in theme.THEMES else "dark"
@@ -190,12 +197,22 @@ class Station(QWidget):
     def toggle_theme(self):
         self.apply_theme("light" if self.theme == "dark" else "dark")
         self.settings.setValue("theme", self.theme)
+        self.update()
+
+    def note(self, text):
+        self.log.addItem(f"{time.strftime('%H:%M:%S')}  {text}")
+        while self.log.count() > 200:
+            self.log.takeItem(0)
+        self.log.scrollToBottom()
 
     def say(self, text, level):
-        self.state.setText("● " + text)
-        self.state.setProperty("level", level)
-        self.state.style().unpolish(self.state)
-        self.state.style().polish(self.state)
+        if self.state.text() != "● " + text:
+            self.note(text)
+        for label in self.states:
+            label.setText("● " + text)
+            label.setProperty("level", level)
+            label.style().unpolish(label)
+            label.style().polish(label)
 
     def request(self, busy_text, path, on_success, body=None):
         """Talk to the robot on a worker thread so the window never freezes."""
@@ -225,6 +242,9 @@ class Station(QWidget):
 
     def show_status(self, status):
         self.settings.setValue("host", self.host.text().strip())
+        self.robot_name.setText(self.host.text().strip())
+        if self.pages.currentIndex() == 0:
+            self.pages.setCurrentWidget(self.dashboard)
         self.network.setText(f"{status['connection'] or 'ไม่มีเครือข่าย'}\nIP {status['address'] or '-'}")
         switch = status["switch"]
         if switch["state"] == "failed":
@@ -273,7 +293,6 @@ class Station(QWidget):
 
     def sensors_opened(self, _):
         self.booting_until = time.monotonic() + 40
-        self.tabs.setCurrentIndex(1)
         if self.stop_detection is None:
             self.toggle_detection()
 
@@ -297,7 +316,7 @@ class Station(QWidget):
             return
         self.stop_detection = stop = threading.Event()
         self.frame_times.clear()
-        self.detect_button.setText("หยุด")
+        self.detect_button.setText("หยุดตรวจจับ")
         self.say("กำลังโหลดโมเดล YOLO...", "warn")
         host, token = self.host.text().strip(), self.token.text()
 
@@ -324,16 +343,20 @@ class Station(QWidget):
             painter.drawText(int(x1) + 4, int(y1) + 16, f"{confidence:.0%}")
         if "target" in follow:  # the person the robot follows
             x1, y1, x2, y2 = follow["target"]
-            painter.setPen(QPen(QColor("#ffb000"), 6))
-            painter.drawRect(x1, y1, x2 - x1, y2 - y1)
-            painter.drawText(x1 + 8, y1 + 34, "เป้าหมาย")
+            painter.setPen(QPen(QColor(theme.current["accent"]), 5))
+            arm = max(12, (x2 - x1) // 5)
+            for x, dx in ((x1, arm), (x2, -arm)):
+                for y, dy in ((y1, arm), (y2, -arm)):
+                    painter.drawLine(x, y, x + dx, y)
+                    painter.drawLine(x, y, x, y + dy)
+            painter.drawText(x1 + 8, y1 + 30, "เป้าหมาย")
         painter.end()
         self.video.setPixmap(QPixmap.fromImage(image).scaled(
             self.video.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
         self.frame_times.append(time.monotonic())
         span = self.frame_times[-1] - self.frame_times[0]
         fps = (len(self.frame_times) - 1) / span if span > 0 else 0.0
-        self.detection_info.setText(f"คอมตรวจจับอยู่ • {fps:.0f} FPS • พบ {len(boxes)} คน • YOLO {infer_ms:.0f} ms")
+        self.detection_info.setText(f"{fps:.0f} FPS  พบ {len(boxes)} คน  YOLO {infer_ms:.0f} ms")
         self.show_follow(follow)
         if self.state.property("level") != "ok":
             self.say("รับภาพจากหุ่นแล้ว", "ok")
@@ -341,33 +364,58 @@ class Station(QWidget):
     def show_follow(self, follow):
         scan = follow.get("scan", [])
         self.radar.show_scan(scan)
-        self.radar_info.setText(
-            f"วงประ {Radar.AVOID_M} ม. = ระยะเริ่มหลบ (จุดแดง)  •  สถานะ {follow.get('state', '-')}" if scan
-            else "ยังไม่มีข้อมูล LiDAR — กดเริ่มตรวจจับในแท็บ กล้อง / YOLO โดยเปิดระบบบน Pi ไว้")
+        self.radar_info.setText(f"วงประ {Radar.AVOID_M} ม. = เริ่มหลบ" if scan else "ยังไม่มีข้อมูล")
         command = follow.get("cmd")
-        if command is None and "state" not in follow:
-            self.follow_action.setText("—")
-            self.follow_info.setText("ยังไม่มีข้อมูลจากโหมดตามคน")
-            return
-        vx, vy, wz = command or (0.0, 0.0, 0.0)
+        vx, vy, wz = command or (None, None, None)
+        distance = follow.get("distance") or None
+        for key, value in (("vx", vx), ("vy", vy), ("wz", wz), ("distance", distance)):
+            self.gauges[key].set_value(value)
+        state = STATES.get(follow.get("state"), follow.get("state"))
+        lock = {"yes": "ล็อกคนแล้ว", "no": "ยังไม่ล็อกคน"}.get(follow.get("locked"))
         self.follow_action.setText(client.describe_command(vx, vy, wz) if command else "—")
-        distance = follow.get("distance", 0.0)
-        lock = {"yes": "ล็อกคนแล้ว", "no": "ยังไม่ล็อก"}.get(follow.get("locked"), "-")
-        self.follow_info.setText(
-            f"{lock}  •  "
-            f"สถานะ {follow.get('state', '-')}  •  ระยะ {f'{distance:.2f} ม.' if distance > 0 else '-'}\n"
-            f"หน้า {vx:+.2f} ม./ว.  ข้าง {vy:+.2f} ม./ว.  หมุน {wz:+.2f} rad/s")
+        self.follow_info.setText("  ".join(filter(None, (state, lock))) or "ยังไม่มีข้อมูลจากโหมดตามคน")
+        seen = None
+        if follow.get("locked") == "yes":
+            seen = "พบเป้าหมาย" if "target" in follow else "มองไม่เห็นเป้าหมาย"
+        now = time.monotonic()
+        for key, value in (("state", state), ("lock", lock), ("seen", seen)):
+            if self.changes.update(key, value, now):
+                self.note(value)
 
     def stopped(self):
         self.stop_detection = None
         self.detect_button.setEnabled(True)
-        self.detect_button.setText("เริ่มตรวจจับคนบนคอมนี้")
+        self.detect_button.setText("ตรวจจับคนบนคอม")
         self.video.setText("ยังไม่มีภาพ")
         self.show_follow({})
-        self.detection_info.setText("หยุดอยู่ — หุ่นตรวจจับเองบน Pi")
+        self.detection_info.setText("หุ่นตรวจจับเองบน Pi")
 
-    def confirm(self, text):
-        return QMessageBox.question(self, "ยืนยันการเปลี่ยนเครือข่าย", text) == QMessageBox.Yes
+    def confirmed(self, button, what):
+        """True on the second press within 6 s: a confirmation without a popup."""
+        if button.armed == what:
+            self.disarm(button)
+            return True
+        self.disarm(button)
+        button.label, button.armed = button.text(), what
+        button.setText("กดอีกครั้งเพื่อยืนยัน")
+        QTimer.singleShot(6000, button, lambda: self.disarm(button))
+        return False
+
+    def disarm(self, button):
+        if button.armed is not None:
+            button.setText(button.label)
+            button.armed = None
+
+    def leave(self):
+        """Back to the login page; whatever this window opened on the robot is closed."""
+        if self.stop_detection:
+            self.stop_detection.set()
+        if self.opened:
+            self.tell_robot("/api/sensors", {"on": False})
+            self.opened = None
+            self.heartbeat.stop()
+        self.pages.setCurrentIndex(0)
+        self.say("ตัดการเชื่อมต่อแล้ว", "idle")
 
     def change(self, path, body):
         self.request("กำลังสั่งเปลี่ยนเครือข่าย...", path, self.changing, body)
@@ -375,18 +423,21 @@ class Station(QWidget):
     def changing(self, _):
         self.password.clear()
         self.network.setText("กำลังเปลี่ยน...")
+        self.leave()
         self.say("การเชื่อมต่ออาจหลุด รอราว 1 นาที ต่อคอมเข้าเครือข่ายเดียวกับหุ่น แล้วกดเชื่อมต่ออีกครั้ง", "warn")
 
-    def join(self):
+    def join(self, button):
         ssid = self.ssid.text()
         if not ssid:
             return self.say("เลือกหรือพิมพ์ชื่อเครือข่ายก่อน", "error")
-        if self.confirm(f"ให้หุ่นต่อ {ssid} ?\nถ้าต่อไม่ได้ หุ่นจะกลับไปเครือข่ายเดิม"):
-            self.change("/api/wifi", {"ssid": ssid, "password": self.password.text()})
+        if not self.confirmed(button, ssid):
+            return self.say(f"กดอีกครั้งเพื่อให้หุ่นต่อ {ssid} (ถ้าต่อไม่ได้จะกลับเครือข่ายเดิม)", "warn")
+        self.change("/api/wifi", {"ssid": ssid, "password": self.password.text()})
 
-    def hotspot(self):
-        if self.confirm("ให้หุ่นปล่อย Hotspot?\nคอมต้องต่อ Wi-Fi ชื่อ AMR-... จึงจะเข้าหุ่นได้"):
-            self.change("/api/hotspot", {})
+    def hotspot(self, button):
+        if not self.confirmed(button, "hotspot"):
+            return self.say("กดอีกครั้งเพื่อให้หุ่นปล่อย Hotspot (คอมต้องต่อ Wi-Fi ชื่อ AMR-...)", "warn")
+        self.change("/api/hotspot", {})
 
 
 def main():

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8"><title>AMR Station: แบบหน้าจอ A–E</title>
+<style>
+:root{--hull:#242a2f;--plate:#1a1f23;--steel:#56636c;--ink:#dbe2e5;--dim:#8e9ba3;--amber:#e89a2c;--scope:#7fd1c4;--red:#e0533d}
+*{box-sizing:border-box;margin:0}
+body{background:#0f1214;color:var(--ink);font:14px/1.4 Bahnschrift,"Leelawadee UI",sans-serif;padding:20px}
+h1{font-weight:600;font-size:22px}p.note{color:var(--dim);margin:4px 0 10px}
+section{width:1100px;margin:0 auto 36px}
+.win{height:620px;background:var(--hull);border:1px solid var(--steel);display:grid;gap:8px;padding:8px}
+.p{background:var(--plate);position:relative;padding:10px 12px;min-width:0;min-height:0;overflow:hidden;
+   clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
+.h{color:var(--dim);border-bottom:1px solid var(--steel);padding-bottom:4px;margin-bottom:8px;display:flex;justify-content:space-between}
+.bar{display:flex;align-items:center;gap:16px}
+.name{font-size:22px;font-stretch:condensed;font-weight:700}
+.ok{color:var(--scope)}.warn{color:var(--amber)}.sp{margin-left:auto}
+.b{background:none;color:var(--ink);border:1px solid var(--steel);padding:8px 14px;font:inherit;
+   clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+.b.go{background:var(--amber);border-color:var(--amber);color:#1a1206;font-weight:700}
+.col{display:flex;flex-direction:column;gap:8px}
+.big{font-size:34px;font-weight:700;font-stretch:condensed;line-height:1.2}
+.kv{display:flex;justify-content:space-between;border-bottom:1px solid #2c343a;padding:5px 0}
+.kv span:first-child{color:var(--dim)}
+.gauge{height:8px;background:repeating-linear-gradient(90deg,var(--steel) 0 6px,transparent 6px 9px)}
+.gauge i{display:block;height:100%;background:repeating-linear-gradient(90deg,var(--amber) 0 6px,transparent 6px 9px)}
+svg{display:block;width:100%;height:100%}
+.view{flex:1;min-height:0;position:relative}.view svg{position:absolute;inset:0}
+.win>*{min-width:0;min-height:0}.two{display:grid;grid-template-columns:1fr 1fr;gap:6px}.two .b{padding:8px 4px}
+.menu .b{text-align:left;width:100%}
+.log{font:13px/1.7 Consolas,"Leelawadee UI",monospace;color:var(--amber)}
+</style></head><body>
+<div id="all"></div>
+<script>
+const cam = `<svg viewBox="0 0 640 480" preserveAspectRatio="xMidYMid meet">
+ <rect width="640" height="480" fill="#3a434a"/><path d="M0 390H640" stroke="#56636c"/>
+ <g fill="#69757d"><circle cx="300" cy="135" r="38"/><path d="M230 450L245 215Q300 170 355 215L372 450Z"/></g>
+ <g stroke="#e89a2c" stroke-width="5" fill="none"><path d="M205 120V85H245M355 85H395V120M395 425V460H355M245 460H205V425"/></g>
+ <text x="207" y="74" fill="#e89a2c" font-size="22">เป้าหมาย 94%</text></svg>`;
+const radar = () => { let d = "";
+  for (let i = 0; i < 180; i += 2) { const a = i*Math.PI/90, r = i>35&&i<52 ? 34 : 95+40*Math.sin(i/13)+(i>80&&i<110?30:0);
+    d += `<circle cx="${-r*Math.sin(a)}" cy="${-r*Math.cos(a)}" r="2.6" fill="${r<40?"#e0533d":"#7fd1c4"}"/>`; }
+  return `<svg viewBox="-180 -180 360 360"><g fill="none" stroke="#56636c">
+   <circle r="40" stroke="#e89a2c" stroke-dasharray="4 4"/><circle r="80"/><circle r="120"/><circle r="165"/>
+   <path d="M0-175V175M-175 0H175" stroke-dasharray="2 6"/></g>${d}<path d="M0-13L9 9H-9Z" fill="#dbe2e5"/></svg>`; };
+const P = (title, body, style="", right="") => `<div class="p col" style="${style}">${title?`<div class="h"><span>${title}</span><span>${right}</span></div>`:""}${body}</div>`;
+const V = (title, svg, style="", right="") => P(title, `<div class="view">${svg}</div>`, style, right);
+const kv = a => a.map(([k,v]) => `<div class="kv"><span>${k}</span><span>${v}</span></div>`).join("");
+const tele = kv([["ระยะ","1.62 ม."],["หน้า","+0.12 ม./ว."],["ข้าง","0.00 ม./ว."],["หมุน","-0.18 rad/s"]]);
+const gauge = (n,v) => `<div>${n}<div class="gauge"><i style="width:${v}%"></i></div></div>`;
+const acts = `<button class="b go">เปิดกล้อง + LiDAR</button><button class="b">ตรวจจับบนคอม</button><button class="b">ล็อกคนใหม่</button><button class="b">ปิด</button>`;
+const head_ = extra => P("", `<div class="bar"><span class="name">AMR STATION</span><span class="ok">● เชื่อมต่อ poom.local</span><span class="warn">มอเตอร์ปิด</span><span class="sp">24 FPS&nbsp;&nbsp;70 ms</span>${extra||'<button class="b">ตั้งค่าเครือข่าย</button>'}</div>`, "grid-column:1/-1");
+const order = `<div class="big">เดินหน้า<br>เลี้ยวขวา</div><div class="ok">FOLLOW · ล็อกคนแล้ว</div>`;
+
+const designs = [
+["A. Garage", "เมนูซ้ายแบบหน้าประกอบหุ่น มีตารางสเปกด้านขวา ดูเรียบและเป็นระเบียบที่สุด",
+ "grid-template:auto 1fr / 210px 1fr 260px",
+ head_() + P("เมนู", `<div class="col menu"><button class="b go">ตรวจสอบเซนเซอร์</button><button class="b">ตามคน</button><button class="b">แผนที่ (เร็วๆ นี้)</button><button class="b">เครือข่าย</button></div><div style="flex:1"></div><div class="col menu">${acts}</div>`)
+ + V("กล้อง", cam) + `<div class="col">${V("LiDAR", radar(), "flex:1")}${P("สถานะหุ่น", tele)}</div>`],
+["B. Combat HUD", "ภาพกล้องเต็มจอ ข้อมูลซ้อนบนภาพ เท่ที่สุด แต่อ่านยากกว่าเมื่อฉากหลังสว่าง",
+ "grid-template:auto 1fr auto / 1fr",
+ head_() + `<div class="p" style="padding:0">${cam}
+   <div style="position:absolute;left:20px;top:20px">${order}</div>
+   <div style="position:absolute;right:16px;bottom:16px;width:230px;height:230px;background:#1a1f23cc">${radar()}</div>
+   <div style="position:absolute;left:20px;bottom:20px;width:230px" class="col">${gauge("ความเร็วหน้า",48)}${gauge("หมุน",30)}${gauge("ระยะถึงเป้า 1.62 ม.",54)}</div></div>`
+ + P("", `<div class="bar">${acts}</div>`)],
+["C. Tactical Map", "พื้นที่หลักเป็น LiDAR ซึ่งจะกลายเป็นแผนที่ กล้องเป็นจอเล็ก เหมาะกับเฟสแผนที่และเลือกจุดหมาย",
+ "grid-template:auto minmax(0,1fr) / minmax(0,1fr) 340px",
+ head_() + V("แผนที่รอบตัว", radar(), "", "กดบนแผนที่เพื่อเลือกจุดหมาย (เร็วๆ นี้)")
+ + `<div class="col">${V("กล้อง", cam, "height:270px")}${P("คำสั่ง", order + tele, "flex:1")}<div class="two">${acts}</div></div>`],
+["D. Twin Cockpit", "กล้องและ LiDAR ใหญ่เท่ากัน แถบสถานะอยู่ล่าง ดูพร้อมกันได้ และเปลี่ยนจอขวาเป็นแผนที่ได้ภายหลัง",
+ "grid-template:auto minmax(0,1fr) 186px / 1fr 1fr",
+ head_() + V("กล้อง", cam, "", "พบ 1 คน") + V("LiDAR", radar(), "", "วงประ 0.8 ม.")
+ + `<div style="grid-column:1/-1;display:grid;grid-template-columns:300px 1fr 230px;gap:8px;min-height:0">
+    ${P("คำสั่ง", order)}${P("ค่าที่วัด", gauge("ความเร็วหน้า",48)+gauge("หมุน",30)+gauge("ระยะถึงเป้า 1.62 ม.",54))}${P("", `<div class="col">${acts}</div>`, "gap:0")}</div>`],
+["E. Mission Console", "มีบันทึกเหตุการณ์ด้านข้าง ช่วยหาสาเหตุเวลาหุ่นทำแปลกๆ แต่ข้อความเยอะ",
+ "grid-template:auto minmax(0,1fr) minmax(0,1.25fr) / 1fr 1fr 300px",
+ head_() + V("กล้อง", cam, "grid-row:span 2;grid-column:span 2")
+ + V("LiDAR", radar()) + P("บันทึกเหตุการณ์", `<div class="log">23:05:12 ล็อกคนแล้ว<br>23:05:14 เดินตาม 1.62 ม.<br>23:05:20 หลบขวา ซ้ายมีของ 0.45 ม.<br>23:05:23 มองไม่เห็นเป้าหมาย<br>23:05:29 พบเป้าหมายอีกครั้ง</div><div style="flex:1"></div><div class="two">${acts}</div>`)],
+];
+document.getElementById("all").innerHTML = designs.map(([n, note, grid, body]) =>
+  `<section><h1>${n}</h1><p class="note">${note}</p><div class="win" style="${grid}">${body}</div></section>`).join("");
+</script></body></html>

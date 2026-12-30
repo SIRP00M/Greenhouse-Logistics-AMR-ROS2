@@ -60,6 +60,11 @@ class StationTest(unittest.TestCase):
         except RuntimeError as e:
             return str(e)
 
+    def test_event_log_skips_flicker_and_repeats(self):
+        changes = client.Changes(hold_s=0.5)
+        steps = [("a", 0.0), ("a", 0.6), ("a", 1.0), ("b", 1.1), ("a", 1.2), ("a", 2.0), ("b", 2.1), ("b", 2.7)]
+        self.assertEqual([v for v, t in steps if changes.update("state", v, t)], ["a", "b"])
+
     def test_names_resolve_to_ipv4(self):
         self.assertEqual(client.address("localhost"), "127.0.0.1")
 

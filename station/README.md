@@ -10,7 +10,7 @@
 
 ครั้งแรก: `python -m pip install -r station/requirements.txt`
 
-จากนั้นดับเบิลคลิก `start.bat` แล้วใส่ `poom.local` หรือ IP ของ Pi กับรหัสจับคู่
+จากนั้นดับเบิลคลิก `start.bat` แล้วใส่ `poom.local` หรือ IP ของ Pi กับรหัสจับคู่ ในหน้าเชื่อมต่อ (ตั้งค่าเครือข่ายอยู่ใน Dashboard)
 
 ## ตรวจจับคนบนคอม
 
@@ -21,7 +21,7 @@
     . scripts/amr_env.sh && read -rsp 'Pairing code: ' AMR_TOKEN && export AMR_TOKEN
     ros2 run greenhouse_vision person_detector --ros-args --params-file src/greenhouse_vision/config/person_detector.yaml
 
-ในโปรแกรมเปิดแท็บ "กล้อง / YOLO" แล้วกดเริ่ม ถ้าผลจากคอมช้ากว่า 0.25 วินาทีหรือหลุด Pi จะตรวจจับเอง
+ในโปรแกรมกด **ตรวจจับคนบนคอม** ถ้าผลจากคอมช้ากว่า 0.25 วินาทีหรือหลุด Pi จะตรวจจับเอง
 
 ## ข้อจำกัด
 
