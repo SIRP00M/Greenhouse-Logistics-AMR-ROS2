@@ -51,8 +51,11 @@ class SimBackend(RobotBackend):
     def send_velocity(self, vx, vy, wz):
         if not self.connected:
             return
-        x, y, z = (max(-1, min(1, v / m)) for v, m in ((vx, self.MAX_V), (vy, self.MAX_V), (wz, self.MAX_W)))
-        c = [x - y - z, x + y + z, x + y - z, x - y + z]
+        cfg = self.dt.cfg
+        x, y, z = (max(-m, min(m, v)) for v, m in ((vx, self.MAX_V), (vy, self.MAX_V), (wz, self.MAX_W)))
+        y /= cfg.strafe_scale_left if y > 0 else cfg.strafe_scale_right
+        z *= (cfg.track_width + cfg.wheel_base) / 2
+        c = [w / cfg.wheel_radius / cfg.max_wheel_rad_s for w in (x - y - z, x + y + z, x + y - z, x - y + z)]
         p = max(1.0, *(abs(v) for v in c))
         self.dt.set_command([round(v / p * 1000) for v in c]); self._last_cmd = self._now
 

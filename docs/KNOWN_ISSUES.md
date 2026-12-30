@@ -18,11 +18,12 @@ Legend: FIXED = changed in production code and covered by a test (simulation evi
 | K12 | Undeclared dependencies | PARTLY FIXED: package.xml exec/test deps added; `requirements/{pi5,dev,gpu-server}.txt` | package.xml, requirements/ |
 | K13 | All-`inf` scan => avoidance stops | Unchanged (fails safe), documented | test_avoidance_all_no_return... |
 | K14 | Real camera path untested | OPEN (HW) | - |
-| K15 | Odometry integrated a phantom jump after Pico reboot / ENC_RESET | FIXED: `max_delta_ticks` guard (1000, also in `encoder_velocity`) re-baselines with a warning. Value is a plausibility bound, not a calibration | test_encoder_counter_jump_does_not_teleport_pose, test_pico_reset |
+| K15 | Odometry integrated a phantom jump after Pico reboot / ENC_RESET | FIXED: `max_delta_ticks` guard (4000, also in `encoder_velocity`) re-baselines with a warning. Value is a plausibility bound, not a calibration | test_encoder_counter_jump_does_not_teleport_pose, test_pico_reset |
+| K17 | Wheel values in ROS/firmware were guesses (1800 ticks, right motors not reversed) | FIXED from the 2026-12-26 measurements. **HW**: merged firmware never flashed | test_firmware_*, test_pico_pio |
 | K16 | `ros2 launch` + Ctrl-C delivers SIGINT twice to children; nodes died with KeyboardInterrupt inside `destroy_node` | FIXED by `run_node` (signals only set a flag) | test_headless_launch |
 
 ## Remaining open (see report §Remaining Known Issues)
 * Pi 5 performance, thermal, undervoltage, camera/LiDAR/USB behaviour: PENDING, never measured.
-* Firmware: CH9 mapping, pin wiring, WDT, encoder ticks/rev, motor/encoder polarity: all unverified on hardware and deliberately not changed.
+* Firmware: CH9 mapping and WDT unverified. Ticks/rev and polarity were measured with the calibration scripts, not yet with the merged firmware.
 * `hfov` / camera bearing and `lidar_angle_offset_deg=180` are inherited, not re-verified.
 * Odometry yaw/scale accuracy unvalidated (simulation only).

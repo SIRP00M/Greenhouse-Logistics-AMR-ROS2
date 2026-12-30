@@ -1,17 +1,21 @@
 """python -m unittest discover station   (uses a fake nmcli; touches no real network)"""
 import json
+import os
 import sys
+import tempfile
 import threading
 import time
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import client
 import pi_agent
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/greenhouse_vision/greenhouse_vision"))
+from map_link import MapCache  # noqa: E402
 from remote_link import RemoteLink  # noqa: E402  (the robot side of PC detection)
 
 
@@ -115,6 +119,11 @@ class StationTest(unittest.TestCase):
             self.assertIn("start_motor:=false odometry:=false", popen.call_args[0][0][2])
             self.assertEqual(self.call("/api/sensors", {"on": False}), {"sensors": True})  # poll is faked
             kill.assert_called_once()
+            # asking for a map restarts them with SLAM, motors still off
+            self.call("/api/sensors", {"on": True, "mapping": True})
+            self.assertEqual(kill.call_count, 2)
+            command = popen.call_args[0][0][2]
+            self.assertIn("start_motor:=false odometry:=false mapping:=true handheld:=true", command)
             pi_agent.sensors = None
             popen.reset_mock()
             pi_agent.run = lambda *cmd: (0, "") if cmd[0] == "pgrep" else fake(*cmd)
@@ -146,7 +155,7 @@ class StationTest(unittest.TestCase):
         link = RemoteLink("secret123", lambda: (1, time.perf_counter(), Image()), lambda image: b"jpg",
                           status=lambda: {"state": "FOLLOW", "cmd": [0.2, 0.0, -0.3]})
         client.DETECT_PORT = link.start(0)
-        stop, errors, seen = threading.Event(), [], {}
+        stop, errors, seen, delivered = threading.Event(), [], {}, []
 
         def on_frame(jpeg, boxes, infer_ms, follow):
             seen.update(follow)
@@ -156,12 +165,45 @@ class StationTest(unittest.TestCase):
         try:
             threading.Timer(5, stop.set).start()
             client.run_detection("127.0.0.1", "secret123", lambda jpeg: ([[1, 2, 3, 4, 0.9]], 5.0),
-                                 on_frame, errors.append, stop)
+                                 on_frame, lambda *error: errors.append(error), stop,
+                                 on_sent=lambda: delivered.append(True))
             self.assertEqual(errors, [])
+            self.assertTrue(delivered)  # reported separately from the frames
             self.assertEqual(client.describe_command(*seen["cmd"]), "เดินหน้า + เลี้ยวขวา")
             self.assertEqual(link.result["boxes"], [[1, 2, 3, 4, 0.9]])
         finally:
             link.stop()
+
+    def test_map_reaches_the_pc_and_saves_as_a_nav2_map(self):
+        def cell(x, y):
+            return SimpleNamespace(position=SimpleNamespace(x=x, y=y))
+
+        cache = MapCache()
+        link = RemoteLink("secret123", lambda: None, None,
+                          map_reply=lambda have: cache.reply(have, [0.0, 0.0, 0.0]))
+        client.DETECT_PORT = link.start(0)
+        try:
+            self.assertIsNone(client.fetch_map("127.0.0.1", "secret123", 0))  # no map yet
+            # 3 x 2: bottom row free, free, unknown; top row wall, wall, wall
+            cache.update(SimpleNamespace(data=[0, 0, -1, 100, 100, 100], info=SimpleNamespace(
+                width=3, height=2, resolution=0.05, origin=cell(-1.0, -2.0))))
+            self.assertIsNone(client.fetch_map("127.0.0.1", "wrongcode1", 0))
+            meta, cells = client.fetch_map("127.0.0.1", "secret123", 0)
+            self.assertEqual(cells, bytes([0, 0, 255, 100, 100, 100]))
+            self.assertIsNone(client.fetch_map("127.0.0.1", "secret123", meta["seq"])[1])
+        finally:
+            link.stop()
+        with tempfile.TemporaryDirectory() as folder:
+            path = client.save_map(folder, "test", meta, cells)
+            with open(path, encoding="utf-8") as saved:
+                self.assertIn("origin: [-1.0, -2.0, 0.0]", saved.read())
+            with open(os.path.join(folder, "test.pgm"), "rb") as saved:
+                self.assertEqual(saved.read(), b"P5\n3 2\n255\n" + bytes([0, 0, 0, 254, 254, 205]))
+            loaded, again = client.load_map(path)  # unknown stays unknown after a round trip
+            self.assertEqual((loaded["w"], loaded["h"], loaded["ox"], again), (3, 2, -1.0, cells))
+        self.assertTrue(client.map_name_ok("โรงเรือน A"))
+        for bad in ("../x", "a:b", "  ", "a#b"):
+            self.assertFalse(client.map_name_ok(bad))
 
 
 if __name__ == "__main__":

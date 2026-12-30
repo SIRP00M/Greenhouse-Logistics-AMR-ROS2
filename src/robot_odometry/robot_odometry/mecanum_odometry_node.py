@@ -26,32 +26,34 @@ class MecanumOdometry(Node):
         # ROBOT PARAMETERS
         # ====================================================
 
-        # Encoder count measured from our current hardware.
+        # Measured on the robot, see calibration/wheel_2026-12/.
+        # 4x count, matches firmware/pico (PIO quadrature).
         self.declare_parameter(
             "ticks_per_rev",
-            1800.0,
+            7392.0,
         )
 
-        # 4 inch wheel diameter
-        #
-        # 4 inch = 0.1016 m
-        # radius = 0.0508 m
+        # Effective diameter 99.6 mm (4 inch wheel under load)
         self.declare_parameter(
             "wheel_radius",
-            0.0508,
+            0.0498,
         )
 
         # Wheel center left <-> right
         self.declare_parameter(
             "track_width",
-            0.30,
+            0.2855,
         )
 
         # Wheel center front <-> rear
         self.declare_parameter(
             "wheel_base",
-            0.46,
+            0.465,
         )
+
+        # real sideways distance / distance the encoders report
+        self.declare_parameter("strafe_scale_left", 0.893)
+        self.declare_parameter("strafe_scale_right", 0.922)
 
         # ====================================================
         # ENCODER DIRECTION
@@ -86,9 +88,9 @@ class MecanumOdometry(Node):
 
         # Largest plausible tick change between two messages (0 = disabled). A bigger jump means the
         # Pico rebooted / ENC_RESET happened / messages were lost: re-baseline instead of integrating
-        # a phantom pose jump. Not a calibration value: full speed is ~140 ticks per 50 ms message.
-        # shortcut: a reset within the first 1000 ticks (~0.18 m) still jumps, use a Pico boot id to close it.
-        self.declare_parameter("max_delta_ticks", 1000)
+        # a phantom pose jump. Not a calibration value: full speed is ~270 ticks per 50 ms message.
+        # shortcut: a reset within the first 4000 ticks (~0.17 m) still jumps, use a Pico boot id to close it.
+        self.declare_parameter("max_delta_ticks", 4000)
 
         self.declare_parameter(
             "ticks_topic",
@@ -196,6 +198,9 @@ class MecanumOdometry(Node):
                 "publish_tf"
             ).value
         )
+
+        self.strafe_scale_left = float(self.get_parameter("strafe_scale_left").value)
+        self.strafe_scale_right = float(self.get_parameter("strafe_scale_right").value)
 
         # ====================================================
         # GEOMETRY
@@ -471,6 +476,12 @@ class MecanumOdometry(Node):
             + d_rl
             - d_rr
         ) / 4.0
+
+        dy_body *= (
+            self.strafe_scale_left
+            if dy_body > 0
+            else self.strafe_scale_right
+        )
 
         dtheta = (
             -d_fl

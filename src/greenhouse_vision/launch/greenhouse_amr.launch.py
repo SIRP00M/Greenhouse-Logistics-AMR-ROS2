@@ -65,6 +65,8 @@ def generate_launch_description():
         _arg("hardware_confirmed", "false", "Operator confirms real hardware (required for result_class:=greenhouse)"),
         _arg("log_dir", "", "Log directory; empty = ~/amr_logs"),
         _arg("run_label", "run", "Label appended to the run id"),
+        _arg("mapping", "false", "Build a map with slam_toolbox (see mapping.launch.py)"),
+        _arg("handheld", "false", "Mapping with the LiDAR carried by hand: no odometry"),
     ]
 
     profile = LaunchConfiguration("profile")
@@ -162,6 +164,13 @@ def generate_launch_description():
         TimerAction(period=1.0, actions=[research_logger]),
     ]
 
+    mapping = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(PathJoinSubstitution([share, "launch", "mapping.launch.py"])),
+        launch_arguments={"handheld": LaunchConfiguration("handheld"),
+                          "lidar_angle_offset_deg": LaunchConfiguration("lidar_angle_offset_deg")}.items(),
+        condition=IfCondition(LaunchConfiguration("mapping")),
+    )
+
     def shutdown_on_exit(node, reason):
         return RegisterEventHandler(
             OnProcessExit(target_action=node, on_exit=[EmitEvent(event=Shutdown(reason=reason))])
@@ -173,4 +182,4 @@ def generate_launch_description():
         shutdown_on_exit(pico_bridge, "Pico bridge exited"),
     ]
 
-    return LaunchDescription(arguments + environment + handlers + [lidar_launch] + delayed)
+    return LaunchDescription(arguments + environment + handlers + [lidar_launch, mapping] + delayed)

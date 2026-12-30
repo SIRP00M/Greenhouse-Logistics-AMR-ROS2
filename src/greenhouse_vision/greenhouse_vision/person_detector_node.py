@@ -22,18 +22,21 @@ import rclpy
 from rclpy.node import Node
 from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
 from geometry_msgs.msg import Twist
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from nav_msgs.msg import OccupancyGrid
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Empty, Float32, String
+from tf2_ros import Buffer, TransformException, TransformListener
 from ultralytics import YOLO
 
 from greenhouse_vision_msgs.msg import PersonDetection
 
 from .camera_stream import CameraState, LatestFrameCamera
 from .lidar_sectors import polar_bins
+from .map_link import MapCache
 from .remote_link import RemoteLink
 from .safe_run import run_node
-from .target_lock import TargetLock
+from .target_lock import RELOCK_WAIT_S, TargetLock
 
 
 cv2.setNumThreads(1)
@@ -291,7 +294,14 @@ class PersonDetectorNode(Node):
                 lambda image: cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes(),
                 status=self._follow_status,
                 reset=self.reset_target,
+                map_reply=lambda have_seq: self.map_cache.reply(have_seq, self._map_pose()),
             )
+            # The SLAM map and where the robot is on it (only while mapping.launch.py runs).
+            self.map_cache = MapCache()
+            self.tf_buffer = Buffer()
+            self.tf_listener = TransformListener(self.tf_buffer, self)
+            self.create_subscription(OccupancyGrid, "/map", self.map_cache.update,
+                                     QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
             # Read-only copies of what the follower decides, for the PC screen.
             self.create_subscription(String, "/follow_state", lambda m: self._note("state", m.data), 1)
             self.create_subscription(Float32, "/person_distance", lambda m: self._note("distance", m.data), 1)
@@ -478,6 +488,15 @@ class PersonDetectorNode(Node):
 
         return int(np.argmax(areas))
 
+    def _map_pose(self):
+        """[x, y, yaw] of the robot on the map, or None."""
+        try:
+            t = self.tf_buffer.lookup_transform("map", "base_link", rclpy.time.Time()).transform
+        except TransformException:
+            return None
+        yaw = 2.0 * math.atan2(t.rotation.z, t.rotation.w)
+        return [round(t.translation.x, 3), round(t.translation.y, 3), round(yaw, 3)]
+
     def _note(self, key: str, value) -> None:
         self.follow[key] = (value, time.monotonic())
 
@@ -490,8 +509,8 @@ class PersonDetectorNode(Node):
         }
 
     def reset_target(self) -> None:
-        self.lock.reset()
-        self.get_logger().info("Target forgotten: the next steady person will be followed")
+        self.lock.reset(time.monotonic() + RELOCK_WAIT_S)
+        self.get_logger().info(f"Target forgotten: locking a new person in {RELOCK_WAIT_S:.0f} s")
 
     def _set_source(self, source: str) -> None:
         if source != self.detector_source:
@@ -631,7 +650,9 @@ class PersonDetectorNode(Node):
         else:
             target_index = self._select_target(xyxy, confidences) if len(xyxy) > 0 else None
 
-        self._note("locked", "yes" if self.lock.locked else "no")
+        wait = self.lock.waiting(time.monotonic())
+        self._note("locked", "yes" if self.lock.locked else "wait" if wait else "no")
+        self._note("lock_wait", wait)
 
         if target_index is not None:
             x_min, y_min, x_max, y_max = xyxy[

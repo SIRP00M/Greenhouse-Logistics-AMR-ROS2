@@ -1,6 +1,6 @@
 import numpy as np
 
-from greenhouse_vision.target_lock import LOCK_FRAMES, TargetLock
+from greenhouse_vision.target_lock import LOCK_FRAMES, RELOCK_WAIT_S, TargetLock
 
 BLUE, RED = (200, 80, 20), (20, 20, 200)
 
@@ -47,4 +47,28 @@ def test_needs_a_steady_confident_person_and_reset_forgets():
     lock.reset()
     for n in range(LOCK_FRAMES):
         chosen = lock.select(*scene((300, RED)), now=1 + n * 0.1)
+    assert chosen == 0
+
+
+def test_a_look_that_changes_with_distance_is_learned_and_recognised_later():
+    lock = locked_on_blue()
+
+    def person(x, red_rows):  # the shirt area slides from blue to red, as when the framing changes
+        image, boxes, conf = scene((x, BLUE))
+        image[160:160 + red_rows, x:x + 100] = RED
+        return image, boxes, conf
+
+    for n in range(1, 11):
+        assert lock.select(*person(100, n * 11), now=0.4 + n * 0.1) == 0
+    assert lock.select(*person(400, 110), now=30.0) == 0   # lost, then back somewhere else, seen from far
+    assert lock.select(*scene((100, BLUE)), now=60.0) == 0  # the view from lock time is still known
+
+
+def test_lock_new_person_waits_before_locking():
+    lock = locked_on_blue()
+    lock.reset(wait_until=10.0 + RELOCK_WAIT_S)
+    for n in range(20):
+        assert lock.select(*scene((300, RED)), now=10.0 + n * 0.1) is None and not lock.locked
+    for n in range(LOCK_FRAMES):
+        chosen = lock.select(*scene((300, RED)), now=10.1 + RELOCK_WAIT_S + n * 0.1)
     assert chosen == 0

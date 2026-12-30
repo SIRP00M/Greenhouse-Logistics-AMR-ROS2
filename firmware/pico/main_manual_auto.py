@@ -4,13 +4,20 @@
 #
 # Wheel order EVERYWHERE = FL, FR, RL, RR (host bridge: `MOTOR fl fr rl rr`, `ENC a b c d`).
 #
+# Upload three files to the Pico: this one as main.py, plus wheels.py and robot_values.py.
+# Both MANUAL and AUTO drive the wheels through the closed-loop speed control in wheels.py:
+# a command of +-1000 means +-MAX_WHEEL_RAD_S, not a PWM duty.
+#
 # Runs as main.py (__main__). Importing this module has NO hardware side effects:
 # init_hardware() and main() are only called under `if __name__ == "__main__":`.
-from machine import Pin, PWM, UART
+from machine import Pin, UART
 import machine
 import sys
 import time
 import uselect
+
+import wheels
+from robot_values import MAX_WHEEL_RAD_S, MAX_WHEEL_ACCEL
 
 # ============================================================
 # CONFIG - MODE SWITCH (CH9, iBUS index 8)
@@ -41,35 +48,11 @@ USE_WDT = False
 WDT_TIMEOUT_MS = 2000
 
 # ============================================================
-# MOTORS  (BTS7960: RPWM, LPWM)  -- Owner-confirmed wiring
+# MOTORS / ENCODERS  -- pins and PIO programs are in wheels.py, directions in robot_values.py
 # ============================================================
-# FR GP2/GP3 | RR GP4/GP5 | FL GP6/GP7 | RL GP8/GP9
-MOTOR_PINS = [
-    (6, 7),    # FL
-    (2, 3),    # FR
-    (8, 9),    # RL
-    (4, 5),    # RR
-]
-# UNVERIFIED on hardware: polarity of each motor (forward = RPWM). Kept all +1 as in both
-# candidates; do not "fix" without a wheels-off-ground test.
-MOTOR_DIR = [1, 1, 1, 1]
-
-PWM_FREQ = 20000
 MAX_COMMAND = 1000
-
-# ============================================================
-# ENCODERS  -- Owner-confirmed wiring (A green, B yellow, 3.3 V)
-# ============================================================
-# FR A10/B11 | FL A12/B13 | RR A14/B15 | RL A17/B16 (RL has A/B swapped on the board).
-ENCODER_PINS = [
-    (12, 13),  # FL
-    (10, 11),  # FR
-    (17, 16),  # RL
-    (14, 15),  # RR
-]
-# Decoding is unchanged from the candidates: 1x, IRQ on A rising edge, B high -> +1 else -1.
-# UNVERIFIED on hardware: count sign per wheel (esp. RL, A/B swapped) and ticks/rev
-# (not in firmware; host default is unverified).
+CONTROL_MS = 20              # speed control period; the PWM expires by itself after 80 ms
+MIN_WHEEL_RAD_S = 0.2        # slower than this counts as "stop that wheel"
 
 # ============================================================
 # FLYSKY IBUS (UART0, GP0 TX / GP1 RX)
@@ -111,11 +94,11 @@ IBUS_BUF_MAX = 512
 # ============================================================
 # STATE (created by init_hardware)
 # ============================================================
-motors = []
-encoder_a = []
-encoder_b = []
-encoder_ticks = [0, 0, 0, 0]
-encoder_callbacks = []
+control = None               # wheels.SpeedControl while moving, None while stopped
+wheel_target = [0.0] * 4     # ramped speed target, rad/s
+last_control = 0
+stalled = False              # latched until every command returns to zero
+encoder_zero = [0, 0, 0, 0]
 ibus = None
 usb_poll = None
 wdt = None
@@ -144,62 +127,53 @@ def clamp(value, minimum, maximum):
 # ============================================================
 # MOTOR CONTROL
 # ============================================================
-def set_motor(index, command):
-    command = int(clamp(command, -MAX_COMMAND, MAX_COMMAND)) * MOTOR_DIR[index]
-    duty = abs(command) * 65535 // MAX_COMMAND
-    rpwm, lpwm = motors[index]
-    if command > 0:
-        rpwm.duty_u16(duty)
-        lpwm.duty_u16(0)
-    elif command < 0:
-        rpwm.duty_u16(0)
-        lpwm.duty_u16(duty)
-    else:
-        rpwm.duty_u16(0)
-        lpwm.duty_u16(0)
+def stop_all():
+    global control
+    wheels.stop_all()
+    control = None
+    for i in range(4):
+        wheel_target[i] = 0.0
 
 
 def set_all_motors(commands):
-    for i in range(4):
-        set_motor(i, commands[i])
-
-
-def stop_all():
-    # Direct duty 0 on every channel (no dependence on command math / MOTOR_DIR).
-    for rpwm, lpwm in motors:
-        rpwm.duty_u16(0)
-        lpwm.duty_u16(0)
+    """Call every loop while driving. commands: -1000..1000 per wheel."""
+    global control, last_control, stalled
+    goals = [clamp(c, -MAX_COMMAND, MAX_COMMAND) * MAX_WHEEL_RAD_S / MAX_COMMAND for c in commands]
+    goals = [g if abs(g) >= MIN_WHEEL_RAD_S else 0.0 for g in goals]
+    if not any(goals):
+        stalled = False
+        stop_all()
+        return
+    if stalled:
+        return
+    now = time.ticks_ms()
+    try:
+        if control is None:
+            control, last_control = wheels.SpeedControl(), now
+            return
+        elapsed = time.ticks_diff(now, last_control)
+        if elapsed < CONTROL_MS:
+            return
+        last_control = now
+        limit = MAX_WHEEL_ACCEL * elapsed / 1000
+        for i in range(4):
+            wheel_target[i] = 0.0 if not goals[i] else wheel_target[i] + clamp(goals[i] - wheel_target[i], -limit, limit)
+        control.step(wheel_target)
+    except RuntimeError as error:
+        stalled = True
+        stop_all()
+        print("FAULT STALL", error)
 
 
 # ============================================================
 # ENCODERS
 # ============================================================
-def _make_encoder_callback(index):
-    # IRQ handler: no allocation (bound .value, list item update on small ints).
-    b_value = encoder_b[index].value
-    ticks = encoder_ticks
-
-    def callback(pin):
-        if b_value():
-            ticks[index] += 1
-        else:
-            ticks[index] -= 1
-
-    return callback
-
-
 def read_encoder_ticks():
-    state = machine.disable_irq()
-    values = [encoder_ticks[0], encoder_ticks[1], encoder_ticks[2], encoder_ticks[3]]
-    machine.enable_irq(state)
-    return values
+    return [now - zero for now, zero in zip(wheels.read(), encoder_zero)]
 
 
 def reset_encoder_ticks():
-    state = machine.disable_irq()
-    for i in range(4):
-        encoder_ticks[i] = 0
-    machine.enable_irq(state)
+    encoder_zero[:] = wheels.read()
 
 
 # ============================================================
@@ -302,7 +276,7 @@ def get_control_mode():
 # ============================================================
 def process_usb_line(line):
     """Handle one text line. Never raises on bad input; never moves motors unless AUTO."""
-    global auto_motor_command, last_auto_command_ms
+    global auto_motor_command, last_auto_command_ms, stalled
     if len(line) > MAX_LINE_LEN:
         return
     parts = line.split()
@@ -322,6 +296,7 @@ def process_usb_line(line):
     elif command == "STOP":
         auto_motor_command = [0, 0, 0, 0]
         last_auto_command_ms = time.ticks_ms()
+        stalled = False
         stop_all()
     elif command == "PING":
         print("PONG")
@@ -366,28 +341,14 @@ def read_usb():
 # HARDWARE INIT
 # ============================================================
 def init_hardware():
-    """Create PWM (duty 0), encoder pins+IRQs, iBUS UART, USB poll; reset all state."""
-    global motors, encoder_a, encoder_b, encoder_callbacks, ibus, usb_poll, wdt
+    """Start PIO encoder counting (motors off), iBUS UART, USB poll; reset all state."""
+    global ibus, usb_poll, wdt, control, stalled
     global ibus_buffer, last_rc_ms, auto_motor_command, last_auto_command_ms
     global current_mode, _line_buf, _line_overflow, last_encoder_report, last_status_report
-    motors = []
-    for rpwm_pin, lpwm_pin in MOTOR_PINS:
-        rpwm = PWM(Pin(rpwm_pin))
-        lpwm = PWM(Pin(lpwm_pin))
-        rpwm.freq(PWM_FREQ)
-        lpwm.freq(PWM_FREQ)
-        rpwm.duty_u16(0)
-        lpwm.duty_u16(0)
-        motors.append((rpwm, lpwm))
-    stop_all()
-
-    encoder_a = [Pin(a, Pin.IN, Pin.PULL_UP) for a, b in ENCODER_PINS]
-    encoder_b = [Pin(b, Pin.IN, Pin.PULL_UP) for a, b in ENCODER_PINS]
+    wheels.setup()
+    control, stalled = None, False
     for i in range(4):
-        encoder_ticks[i] = 0
-    encoder_callbacks = [_make_encoder_callback(i) for i in range(4)]
-    for i in range(4):
-        encoder_a[i].irq(trigger=Pin.IRQ_RISING, handler=encoder_callbacks[i])
+        wheel_target[i], encoder_zero[i] = 0.0, 0
 
     ibus = UART(IBUS_UART_ID, baudrate=IBUS_BAUD, tx=Pin(IBUS_TX_PIN), rx=Pin(IBUS_RX_PIN))
     ibus_buffer = bytearray()
@@ -420,12 +381,13 @@ def print_banner():
 # ============================================================
 def loop_once():
     global current_mode, auto_motor_command, last_auto_command_ms
-    global last_encoder_report, last_status_report
+    global last_encoder_report, last_status_report, stalled
     parse_ibus()
     mode = get_control_mode()
     if mode != current_mode:
         # New authority: stop and start from a zero command (nothing stale carries over).
         stop_all()
+        stalled = False
         auto_motor_command = [0, 0, 0, 0]
         last_auto_command_ms = None
         current_mode = mode

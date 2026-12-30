@@ -1,0 +1,147 @@
+﻿experiment,condition,data_class,metric,n,mean,sd,min,max
+EXP-01_linear,forward 100 closed,field,along_cm,3,100.007,0.012,100.0,100.02
+EXP-01_linear,forward 100 closed,field,side_cm,3,0.067,0.115,0.0,0.2
+EXP-01_linear,forward 100 closed,field,time_s,3,10.011,0.005,10.008,10.017
+EXP-01_linear,forward 100 closed,field,odom_cm,3,100.767,0.058,100.7,100.8
+EXP-01_linear,forward 100 closed,field,along_error_cm,3,0.007,0.012,0.0,0.01999999999999602
+EXP-01_linear,forward 100 closed,field,position_error_cm,3,0.073,0.11,0.0,0.2
+EXP-01_linear,forward 100 closed,field,along_error_pct,3,0.007,0.012,0.0,0.01999999999999602
+EXP-01_linear,forward 100 closed,field,speed_m_s,3,0.1,0.0,0.0998302885095338,0.0999400479616307
+EXP-01_linear,forward 100 closed,field,odom_abs_error_cm,3,0.76,0.053,0.7000000000000028,0.7999999999999972
+EXP-01_linear,forward 200 closed,field,along_cm,3,200.343,0.15,200.2,200.5
+EXP-01_linear,forward 200 closed,field,side_cm,3,0.033,0.058,0.0,0.1
+EXP-01_linear,forward 200 closed,field,time_s,3,20.038,0.005,20.032,20.041
+EXP-01_linear,forward 200 closed,field,odom_cm,3,200.633,0.058,200.6,200.7
+EXP-01_linear,forward 200 closed,field,along_error_cm,3,0.343,0.15,0.19999999999998863,0.5
+EXP-01_linear,forward 200 closed,field,position_error_cm,3,0.348,0.15,0.19999999999998863,0.5
+EXP-01_linear,forward 200 closed,field,along_error_pct,3,0.172,0.075,0.09999999999999432,0.25
+EXP-01_linear,forward 200 closed,field,speed_m_s,3,0.1,0.0,0.09990019960079839,0.10008985623003194
+EXP-01_linear,forward 200 closed,field,odom_abs_error_cm,3,0.29,0.201,0.09999999999999432,0.5
+EXP-01_linear,forward 300 closed,field,along_cm,3,300.2,0.1,300.1,300.3
+EXP-01_linear,forward 300 closed,field,side_cm,3,0.4,0.529,0.0,1.0
+EXP-01_linear,forward 300 closed,field,time_s,3,30.077,0.005,30.072,30.081
+EXP-01_linear,forward 300 closed,field,odom_cm,3,300.667,0.058,300.6,300.7
+EXP-01_linear,forward 300 closed,field,along_error_cm,3,0.2,0.1,0.10000000000002274,0.30000000000001137
+EXP-01_linear,forward 300 closed,field,position_error_cm,3,0.529,0.412,0.28284271247461096,1.0049875621120914
+EXP-01_linear,forward 300 closed,field,along_error_pct,3,0.067,0.033,0.03333333333334091,0.1000000000000038
+EXP-01_linear,forward 300 closed,field,speed_m_s,3,0.1,0.0,0.09976397061267911,0.09986033519553074
+EXP-01_linear,forward 300 closed,field,odom_abs_error_cm,3,0.467,0.153,0.30000000000001137,0.5999999999999659
+EXP-01_linear,forward 400 closed,field,along_cm,3,400.3,0.265,400.0,400.5
+EXP-01_linear,forward 400 closed,field,side_cm,3,1.0,4.583,-4.0,5.0
+EXP-01_linear,forward 400 closed,field,time_s,3,40.126,0.006,40.12,40.131
+EXP-01_linear,forward 400 closed,field,odom_cm,3,400.733,0.058,400.7,400.8
+EXP-01_linear,forward 400 closed,field,along_error_cm,3,0.3,0.265,0.0,0.5
+EXP-01_linear,forward 400 closed,field,position_error_cm,3,3.682,1.538,2.0,5.015974481593779
+EXP-01_linear,forward 400 closed,field,along_error_pct,3,0.075,0.066,0.0,0.125
+EXP-01_linear,forward 400 closed,field,speed_m_s,3,0.1,0.0,0.09967356906132416,0.09980810925312134
+EXP-01_linear,forward 400 closed,field,odom_abs_error_cm,3,0.433,0.252,0.19999999999998863,0.6999999999999886
+EXP-01_linear,forward 500 closed,field,along_cm,3,499.7,1.473,498.0,500.6
+EXP-01_linear,forward 500 closed,field,side_cm,3,3.833,1.041,3.0,5.0
+EXP-01_linear,forward 500 closed,field,time_s,3,50.167,0.003,50.164,50.17
+EXP-01_linear,forward 500 closed,field,odom_cm,3,500.7,0.1,500.6,500.8
+EXP-01_linear,forward 500 closed,field,along_error_cm,3,-0.3,1.473,-2.0,0.6000000000000227
+EXP-01_linear,forward 500 closed,field,position_error_cm,3,4.038,0.983,3.0594117081556753,5.024937810560445
+EXP-01_linear,forward 500 closed,field,along_error_pct,3,-0.06,0.295,-0.4,0.12000000000000455
+EXP-01_linear,forward 500 closed,field,speed_m_s,3,0.1,0.0,0.09927438003349016,0.09978671238064864
+EXP-01_linear,forward 500 closed,field,odom_abs_error_cm,3,1.0,1.386,0.19999999999998863,2.6000000000000227
+EXP-01_linear,backward 100 closed,field,along_cm,3,100.5,0.2,100.3,100.7
+EXP-01_linear,backward 100 closed,field,side_cm,3,0.267,0.252,0.0,0.5
+EXP-01_linear,backward 100 closed,field,time_s,3,10.017,0.0,10.017,10.017
+EXP-01_linear,backward 100 closed,field,odom_cm,3,100.7,0.1,100.6,100.8
+EXP-01_linear,backward 100 closed,field,along_error_cm,3,0.5,0.2,0.29999999999999716,0.7000000000000028
+EXP-01_linear,backward 100 closed,field,position_error_cm,3,0.615,0.134,0.5,0.7615773105863934
+EXP-01_linear,backward 100 closed,field,along_error_pct,3,0.5,0.2,0.29999999999999716,0.7000000000000028
+EXP-01_linear,backward 100 closed,field,speed_m_s,3,0.1,0.0,0.10012977937506239,0.10052910052910055
+EXP-01_linear,backward 100 closed,field,odom_abs_error_cm,3,0.267,0.153,0.10000000000000853,0.4000000000000057
+EXP-01_linear,left 100 closed,field,along_cm,3,100.933,0.493,100.6,101.5
+EXP-01_linear,left 100 closed,field,side_cm,3,0.333,0.153,0.2,0.5
+EXP-01_linear,left 100 closed,field,time_s,3,11.254,0.003,11.251,11.257
+EXP-01_linear,left 100 closed,field,odom_cm,3,100.467,0.058,100.4,100.5
+EXP-01_linear,left 100 closed,field,along_error_cm,3,0.933,0.493,0.5999999999999943,1.5
+EXP-01_linear,left 100 closed,field,position_error_cm,3,0.993,0.51,0.6708203932499318,1.5811388300841898
+EXP-01_linear,left 100 closed,field,along_error_pct,3,0.933,0.493,0.5999999999999943,1.5
+EXP-01_linear,left 100 closed,field,speed_m_s,3,0.09,0.0,0.08941427428673007,0.09018214127054641
+EXP-01_linear,left 100 closed,field,odom_abs_error_cm,3,0.467,0.551,0.09999999999999432,1.0999999999999943
+EXP-01_linear,right 100 closed,field,along_cm,3,100.533,0.702,99.8,101.2
+EXP-01_linear,right 100 closed,field,side_cm,3,0.433,0.666,0.0,1.2
+EXP-01_linear,right 100 closed,field,time_s,3,10.892,0.009,10.886,10.902
+EXP-01_linear,right 100 closed,field,odom_cm,3,100.433,0.153,100.3,100.6
+EXP-01_linear,right 100 closed,field,along_error_cm,3,0.533,0.702,-0.20000000000000284,1.2000000000000028
+EXP-01_linear,right 100 closed,field,position_error_cm,3,0.915,0.623,0.20000000000000284,1.3416407864998712
+EXP-01_linear,right 100 closed,field,along_error_pct,3,0.533,0.702,-0.20000000000000281,1.2000000000000028
+EXP-01_linear,right 100 closed,field,speed_m_s,3,0.092,0.001,0.09166896298337467,0.09282700421940929
+EXP-01_linear,right 100 closed,field,odom_abs_error_cm,3,0.5,0.173,0.29999999999999716,0.6000000000000085
+EXP-02_rotation,cw 90 closed,field,actual_deg,3,90.697,0.058,90.63,90.73
+EXP-02_rotation,cw 90 closed,field,time_s,3,5.905,0.003,5.902,5.908
+EXP-02_rotation,cw 90 closed,field,angle_error_deg,3,0.697,0.058,0.6299999999999955,0.730000000000004
+EXP-02_rotation,cw 90 closed,field,deg_per_s,3,15.358,0.014,15.345411445987132,15.372754998305659
+EXP-02_rotation,ccw 90 closed,field,actual_deg,3,90.91,0.132,90.76,91.01
+EXP-02_rotation,ccw 90 closed,field,time_s,3,5.925,0.004,5.921,5.929
+EXP-02_rotation,ccw 90 closed,field,angle_error_deg,3,0.91,0.132,0.7600000000000051,1.0100000000000051
+EXP-02_rotation,ccw 90 closed,field,deg_per_s,3,15.344,0.021,15.320729237002025,15.362269886843437
+EXP-02_rotation,cw 180 closed,field,actual_deg,3,180.623,0.197,180.5,180.85
+EXP-02_rotation,cw 180 closed,field,time_s,3,11.823,0.005,11.818,11.826
+EXP-02_rotation,cw 180 closed,field,angle_error_deg,3,0.623,0.197,0.5,0.8499999999999943
+EXP-02_rotation,cw 180 closed,field,deg_per_s,3,15.277,0.014,15.264671063757822,15.292575680703534
+EXP-02_rotation,ccw 180 closed,field,actual_deg,3,180.797,0.283,180.56,181.11
+EXP-02_rotation,ccw 180 closed,field,time_s,3,11.84,0.002,11.838,11.841
+EXP-02_rotation,ccw 180 closed,field,angle_error_deg,3,0.797,0.283,0.5600000000000023,1.1100000000000136
+EXP-02_rotation,ccw 180 closed,field,deg_per_s,3,15.27,0.026,15.24871210201841,15.29903699949316
+EXP-02_rotation,cw 360 closed,field,actual_deg,3,360.537,0.042,360.49,360.57
+EXP-02_rotation,cw 360 closed,field,time_s,3,23.666,0.001,23.665,23.667
+EXP-02_rotation,cw 360 closed,field,angle_error_deg,3,0.537,0.042,0.4900000000000091,0.5699999999999932
+EXP-02_rotation,cw 360 closed,field,deg_per_s,3,15.234,0.001,15.233044580604268,15.235137533274179
+EXP-02_rotation,ccw 360 closed,field,actual_deg,3,361.19,0.295,360.93,361.51
+EXP-02_rotation,ccw 360 closed,field,time_s,3,23.687,0.005,23.682,23.691
+EXP-02_rotation,ccw 360 closed,field,angle_error_deg,3,1.19,0.295,0.9300000000000068,1.509999999999991
+EXP-02_rotation,ccw 360 closed,field,deg_per_s,3,15.248,0.01,15.24068913098556,15.259381199611667
+EXP-03_square,traditional cw closed,field,final_x_cm,3,3.333,3.512,0.0,7.0
+EXP-03_square,traditional cw closed,field,final_y_cm,3,3.0,2.0,1.0,5.0
+EXP-03_square,traditional cw closed,field,heading_error_deg,3,1.667,1.528,0.0,3.0
+EXP-03_square,traditional cw closed,field,time_s,3,63.657,0.015,63.641,63.67
+EXP-03_square,traditional cw closed,field,position_error_cm,3,4.816,3.423,1.0,7.615773105863909
+EXP-03_square,traditional ccw closed,field,final_x_cm,3,0.333,0.577,0.0,1.0
+EXP-03_square,traditional ccw closed,field,final_y_cm,3,0.667,1.155,0.0,2.0
+EXP-03_square,traditional ccw closed,field,heading_error_deg,3,0.333,0.577,0.0,1.0
+EXP-03_square,traditional ccw closed,field,time_s,3,63.705,0.003,63.703,63.708
+EXP-03_square,traditional ccw closed,field,position_error_cm,3,0.745,1.291,0.0,2.23606797749979
+EXP-03_square,holonomic cw closed,field,final_x_cm,3,0.333,0.577,0.0,1.0
+EXP-03_square,holonomic cw closed,field,final_y_cm,3,0.167,0.289,0.0,0.5
+EXP-03_square,holonomic cw closed,field,heading_error_deg,3,0.0,0.0,0.0,0.0
+EXP-03_square,holonomic cw closed,field,time_s,3,42.193,0.008,42.184,42.2
+EXP-03_square,holonomic cw closed,field,position_error_cm,3,0.5,0.5,0.0,1.0
+EXP-03_square,holonomic ccw closed,field,final_x_cm,3,0.0,0.0,0.0,0.0
+EXP-03_square,holonomic ccw closed,field,final_y_cm,3,-1.0,10.44,-13.0,6.0
+EXP-03_square,holonomic ccw closed,field,heading_error_deg,3,0.0,0.0,0.0,0.0
+EXP-03_square,holonomic ccw closed,field,time_s,3,42.201,0.011,42.192,42.214
+EXP-03_square,holonomic ccw closed,field,position_error_cm,3,7.667,4.726,4.0,13.0
+EXP-04_payload,0 closed,field,time_2m_s,3,20.05,0.001,20.049,20.051
+EXP-04_payload,0 closed,field,side_cm,3,0.067,0.115,0.0,0.2
+EXP-04_payload,0 closed,field,rotation_error_deg,3,0.067,0.115,0.0,0.2
+EXP-04_payload,0 closed,field,strafe_ok,3,1.0,0.0,1.0,1.0
+EXP-04_payload,0 closed,field,speed_m_s,3,0.1,0.0,0.09974564859608001,0.0997555987829817
+EXP-04_payload,2.5 closed,field,time_2m_s,3,20.051,0.004,20.048,20.055
+EXP-04_payload,2.5 closed,field,side_cm,3,0.133,0.153,0.0,0.3
+EXP-04_payload,2.5 closed,field,rotation_error_deg,3,0.167,0.289,0.0,0.5
+EXP-04_payload,2.5 closed,field,strafe_ok,3,1.0,0.0,1.0,1.0
+EXP-04_payload,2.5 closed,field,speed_m_s,3,0.1,0.0,0.09972575417601595,0.09976057462090983
+EXP-04_payload,5 closed,field,time_2m_s,3,20.053,0.002,20.052,20.055
+EXP-04_payload,5 closed,field,side_cm,3,0.033,0.058,0.0,0.1
+EXP-04_payload,5 closed,field,rotation_error_deg,3,-0.167,0.289,-0.5,0.0
+EXP-04_payload,5 closed,field,strafe_ok,3,1.0,0.0,1.0,1.0
+EXP-04_payload,5 closed,field,speed_m_s,3,0.1,0.0,0.09972575417601595,0.09974067424695791
+EXP-04_payload,7.5 closed,field,time_2m_s,3,20.057,0.003,20.055,20.06
+EXP-04_payload,7.5 closed,field,side_cm,3,1.333,1.155,0.0,2.0
+EXP-04_payload,7.5 closed,field,rotation_error_deg,3,0.0,0.0,0.0,0.0
+EXP-04_payload,7.5 closed,field,strafe_ok,3,1.0,0.0,1.0,1.0
+EXP-04_payload,7.5 closed,field,speed_m_s,3,0.1,0.0,0.09970089730807578,0.09972575417601595
+EXP-04_payload,10 closed,field,time_2m_s,3,20.064,0.003,20.062,20.067
+EXP-04_payload,10 closed,field,side_cm,3,1.067,1.677,0.0,3.0
+EXP-04_payload,10 closed,field,rotation_error_deg,3,0.0,0.0,0.0,0.0
+EXP-04_payload,10 closed,field,strafe_ok,3,1.0,0.0,1.0,1.0
+EXP-04_payload,10 closed,field,speed_m_s,3,0.1,0.0,0.0996661185030149,0.09969095803010666
+EXP-04_payload,12.5 closed,field,time_2m_s,3,20.073,0.003,20.07,20.075
+EXP-04_payload,12.5 closed,field,side_cm,3,3.0,3.0,0.0,6.0
+EXP-04_payload,12.5 closed,field,rotation_error_deg,3,-1.0,1.0,-2.0,0.0
+EXP-04_payload,12.5 closed,field,strafe_ok,3,1.0,0.0,1.0,1.0
+EXP-04_payload,12.5 closed,field,speed_m_s,3,0.1,0.0,0.09962640099626402,0.09965122072745392

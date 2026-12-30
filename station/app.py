@@ -1,270 +1,286 @@
-"""AMR Station: the desktop program on the PC."""
+"""AMR Station: the desktop program on the PC.
+
+This file holds the session (what is connected, running and how old the data is); pages.py and widgets.py
+only draw it. Everything that talks to the robot runs on a worker thread and reports back with a signal that
+carries the session number, so answers from an earlier session are dropped.
+"""
 import math
+import os
 import sys
 import threading
 import time
 from collections import deque
 
 from PySide6.QtCore import QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtGui import QImage
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QListWidgetItem,
+                               QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 import client
+import pages
 import theme
-from widgets import Button, Gauge, Panel, Radar
+from status import ERROR, FOLLOW_STATES, FRAME, LEVEL, LIVE, MAP, OFFLINE, PING, STALE, UNAVAILABLE, freshness
+from widgets import EventDrawer, StatusTag, label, restyle
 
-STATES = {"AVOID_LEFT": "หลบซ้าย", "AVOID_RIGHT": "หลบขวา", "DISTANCE_OK": "ระยะพอดี",
-          "EMERGENCY": "หยุดฉุกเฉิน", "NO RANGE": "วัดระยะคนไม่ได้"}
-
-
-def field(placeholder, secret=False):
-    edit = QLineEdit()
-    edit.setPlaceholderText(placeholder)
-    edit.setAccessibleName(placeholder)
-    if secret:
-        edit.setEchoMode(QLineEdit.Password)
-    return edit
+MAP_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "maps")
+# Navigation bar, in order. A module is one line here plus its page class.
+# (key, title, needs a connected robot)
+MODULES = (("connection", "CONNECTION", False), ("monitor", "MONITOR", True), ("mapping", "MAPPING", True),
+           ("navigation", "NAVIGATION", False), ("diagnostics", "DIAGNOSTICS", True),
+           ("network", "NETWORK", True), ("settings", "SETTINGS", False))
 
 
 class Station(QWidget):
-    finished = Signal(object, object, object)  # (on_success, result, error) from the worker thread
-    frame = Signal(object, object, float, object)  # (jpeg, boxes, infer_ms, follow) from the detection thread
-    camera_message = Signal(str, str)          # (text, level)
-    camera_stopped = Signal()
+    finished = Signal(int, object, object, object)   # (session, on_success, result, error)
+    frame = Signal(int, object, object, float, object)  # (session, jpeg, boxes, infer_ms, follow)
+    trouble = Signal(int, str, str)                  # (session, "camera" | "result" | "model", message)
+    sent = Signal(int)                               # a detection result reached the Pi
+    pinged = Signal(int, object, object)             # (session, reply, error)
+    map_received = Signal(int, object)               # (session, client.fetch_map result)
 
     def __init__(self):
         super().__init__()
         self.settings = QSettings("AMR", "Station")
-        self.finished.connect(self.done)
-        self.frame.connect(self.show_frame)
-        self.camera_message.connect(self.camera_say)
-        self.camera_stopped.connect(self.stopped)
+        self.number = 0              # session number
+        self.session = None          # (host, token) while connected
+        self.opened = None           # (host, token) while this window keeps the robot's sensors open
         self.stop_detection = None
         self.reset_target = threading.Event()
-        self.booting_until = 0.0
-        self.opened = None  # (host, token) while this window keeps the robot's sensors open
-        self.heartbeat = QTimer(self, interval=5000)
-        self.heartbeat.timeout.connect(self.ping)
-        self.frame_times = deque(maxlen=30)
+        self.heartbeat = QTimer(self, interval=5000, timeout=self.ping)
+        self.ticker = QTimer(self, interval=500, timeout=self.tick)
+        self.finished.connect(self.done)
+        self.frame.connect(self.show_frame)
+        self.trouble.connect(self.show_trouble)
+        self.sent.connect(self.result_sent)
+        self.pinged.connect(self.show_ping)
+        self.map_received.connect(self.show_map)
         self.changes = client.Changes()
         self.setObjectName("root")
         self.setAttribute(Qt.WA_StyledBackground)
         self.setWindowTitle("AMR Station")
-        self.resize(1150, 700)
-
-        # Page 1: connect, like a login.
-        self.host = field("ชื่อหรือ IP ของหุ่น")
-        self.host.setText(self.settings.value("host", "poom.local"))
-        self.token = field("รหัสจับคู่", secret=True)
-        connect = Button("เชื่อมต่อ", primary=True)
-        connect.clicked.connect(self.refresh)
-        self.host.returnPressed.connect(self.refresh)
-        self.token.returnPressed.connect(self.refresh)
-        self.login_state = QLabel(objectName="state", wordWrap=True, alignment=Qt.AlignCenter)
-        login_theme = Button("สลับธีม")
-        login_theme.clicked.connect(self.toggle_theme)
-        card = Panel(None, QLabel("AMR STATION", objectName="title", alignment=Qt.AlignCenter),
-                     QLabel("เชื่อมต่อกับหุ่น", objectName="heading", alignment=Qt.AlignCenter),
-                     QLabel("ชื่อหรือ IP ของหุ่น"), self.host, QLabel("รหัสจับคู่"), self.token,
-                     connect, self.login_state, login_theme)
-        card.box.setContentsMargins(28, 24, 28, 24)
-        card.box.setSpacing(10)
-        card.setFixedWidth(380)
-        login = QWidget()
-        centre = QVBoxLayout(login)
-        centre.addStretch()
-        centre.addWidget(card, alignment=Qt.AlignHCenter)
-        centre.addStretch()
-
-        # Page 2: the cockpit.
-        self.state = QLabel(objectName="state", wordWrap=True)
-        self.robot_name = QLabel(objectName="muted")
-        network_button = Button("ตั้งค่าเครือข่าย")
-        theme_button = Button("สลับธีม")
-        theme_button.clicked.connect(self.toggle_theme)
-        leave_button = Button("ตัดการเชื่อมต่อ")
-        leave_button.clicked.connect(self.leave)
-        header = QHBoxLayout()
-        header.addWidget(QLabel("AMR STATION", objectName="title"))
-        header.addSpacing(8)
-        header.addWidget(self.robot_name)
-        header.addSpacing(8)
-        header.addWidget(self.state, 1)
-        for widget in (network_button, theme_button, leave_button):
-            header.addWidget(widget)
-
-        # Page 3: network settings, in the same window.
-        self.network = QLabel("ยังไม่ได้เชื่อมต่อ", wordWrap=True)
-        scan = Button("ค้นหาเครือข่าย")
-        scan.clicked.connect(self.scan)
-        self.networks = QListWidget()
-        self.networks.currentItemChanged.connect(
-            lambda item, _: item and self.ssid.setText(item.data(Qt.UserRole)))
-        self.ssid = field("ชื่อเครือข่าย")
-        self.ssid.setMaxLength(32)
-        self.password = field("รหัสผ่าน (เว้นว่างถ้าเคยต่อแล้วหรือไม่มีรหัส)", secret=True)
-        self.password.setMaxLength(63)
-        join = Button("ให้หุ่นต่อเครือข่ายนี้", primary=True)
-        join.clicked.connect(lambda: self.join(join))
-        hotspot = Button("ให้หุ่นปล่อย Hotspot")
-        hotspot.clicked.connect(lambda: self.hotspot(hotspot))
-        buttons = QHBoxLayout()
-        buttons.addWidget(join)
-        buttons.addWidget(hotspot)
-        back = Button("กลับ Dashboard")
-        network_state = QLabel(objectName="state", wordWrap=True)
-        self.states = [self.login_state, self.state, network_state]
-        top = QHBoxLayout()
-        top.addWidget(back)
-        top.addWidget(network_state, 1)
-        network_page = QWidget()
-        network_box = QVBoxLayout(network_page)
-        network_box.setContentsMargins(0, 0, 0, 0)
-        network_box.addWidget(Panel(None, top))
-        network_box.addWidget(Panel("เครือข่ายของหุ่นตอนนี้", self.network))
-        network_box.addWidget(Panel("Wi-Fi ของหุ่น", scan, self.networks, self.ssid, self.password, buttons), 1)
-
-        self.video = QLabel("ยังไม่มีภาพ", alignment=Qt.AlignCenter)
-        self.video.setMinimumSize(320, 220)
-        self.video.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
-        self.detection_info = QLabel("หุ่นตรวจจับเองบน Pi", objectName="muted")
-        self.radar = Radar()
-        self.radar_info = QLabel(objectName="muted")
-        views = QHBoxLayout()
-        camera = Panel("กล้อง", self.video, note=self.detection_info)
-        camera.box.setStretch(1, 1)  # the picture gets the height, not the heading
-        views.addWidget(camera, 1)
-        views.addWidget(Panel("LiDAR  (ด้านบน = หน้าหุ่น)", self.radar, note=self.radar_info), 1)
-
-        self.follow_action = QLabel(objectName="big", wordWrap=True)
-        self.follow_info = QLabel(wordWrap=True)
-        command = Panel("คำสั่งที่โหมดตามคนให้หุ่น", self.follow_action, self.follow_info)
-        command.box.addStretch()
-        command.setFixedWidth(250)
-        self.gauges = {"vx": Gauge("หน้า / ถอย", 0.5, "ม./ว."), "vy": Gauge("ข้าง", 0.3, "ม./ว."),
-                       "wz": Gauge("หมุน", 0.8, "rad/s"), "distance": Gauge("ระยะถึงคน", 3.0, "ม.", signed=False)}
-        meters = Panel("ค่าที่วัด", *self.gauges.values())
-        meters.setFixedWidth(230)
-        self.log = QListWidget(objectName="log", wordWrap=True)
-        self.log.setFocusPolicy(Qt.NoFocus)
-
-        sensors_on = Button("เปิดกล้อง + LiDAR", primary=True)
-        sensors_on.clicked.connect(self.open_sensors)
-        self.detect_button = Button("ตรวจจับคนบนคอม")
-        self.detect_button.clicked.connect(self.toggle_detection)
-        relock = Button("ล็อกคนใหม่")
-        relock.clicked.connect(self.reset_target.set)
-        sensors_off = Button("ปิดกล้อง + LiDAR")
-        sensors_off.clicked.connect(self.close_sensors)
-        controls = Panel(None, sensors_on, self.detect_button, relock, sensors_off)
-        controls.box.addStretch()
-        controls.setFixedWidth(190)
-        self.actions = [connect, scan, join, hotspot, sensors_on, sensors_off]
-
-        bottom = QHBoxLayout()
-        bottom.addWidget(command)
-        bottom.addWidget(meters)
-        bottom.addWidget(Panel("บันทึกเหตุการณ์", self.log), 1)
-        bottom.addWidget(controls)
-        deck = QWidget()
-        deck.setLayout(bottom)
-        bottom.setContentsMargins(0, 0, 0, 0)
-        deck.setFixedHeight(200)
-
-        dashboard = QWidget()
-        root = QVBoxLayout(dashboard)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.addWidget(Panel(None, header))
-        root.addLayout(views, 1)
-        root.addWidget(deck)
-        self.pages = QStackedWidget()
-        for page in (login, dashboard, network_page):
-            self.pages.addWidget(page)
-        self.dashboard, self.network_page = dashboard, network_page
-        network_button.clicked.connect(lambda: self.pages.setCurrentWidget(network_page))
-        back.clicked.connect(lambda: self.pages.setCurrentWidget(dashboard))
-        QVBoxLayout(self).addWidget(self.pages)
-
+        self.setMinimumSize(1040, 600)
+        self.resize(1366, 768)
+        self.build()
+        self.forget_data()
         self.apply_theme(self.settings.value("theme", "dark"))
-        self.show_follow({})
-        self.say("ใส่รหัสจับคู่ แล้วกดเชื่อมต่อ", "idle")
+        self.open_page("connection")
+        self.log("INFO", self.tr("ใส่รหัสจับคู่ แล้วกดเชื่อมต่อ"))
+        self.say(self.tr("ยังไม่ได้เชื่อมต่อ"), "idle")
+        self.tick()
+        self.ticker.start()
+
+    # ---------------------------------------------------------------- window
+    def build(self):
+        self.connection = pages.ConnectionPage()
+        self.monitor = pages.MonitorPage()
+        self.mapping = pages.MappingPage()
+        self.navigation = pages.NavigationPage()
+        self.diagnostics = pages.DiagnosticsPage()
+        self.network = pages.NetworkPage()
+        self.preferences = pages.SettingsPage(MAP_FOLDER)
+
+        bar = QFrame(objectName="bar")
+        header = QHBoxLayout(bar)
+        header.setContentsMargins(12, 0, 12, 0)
+        header.setSpacing(2)
+        header.addWidget(label("AMR STATION", "brand"))
+        header.addSpacing(14)
+        self.pages = QStackedWidget()
+        self.tabs = {}
+        group = QButtonGroup(self)
+        for number, (key, title, _) in enumerate(MODULES, 1):
+            tab = QPushButton(f"{number:02d} {title}", objectName="tab", checkable=True, cursor=Qt.PointingHandCursor)
+            tab.clicked.connect(lambda _, k=key: self.open_page(k))
+            group.addButton(tab)
+            header.addWidget(tab)
+            self.tabs[key] = tab
+            self.pages.addWidget(self.page(key))
+        header.addStretch()
+        self.robot_name = label("", "muted")
+        header.addWidget(self.robot_name)
+        header.addSpacing(10)
+        self.robot_tag = StatusTag("ROBOT")
+        header.addWidget(self.robot_tag)
+
+        self.notice = label("", "muted")
+        self.drawer = EventDrawer()
+        body = QVBoxLayout()
+        body.setContentsMargins(8, 6, 8, 8)
+        body.setSpacing(6)
+        body.addWidget(self.notice)
+        body.addWidget(self.pages, 1)
+        body.addWidget(self.drawer)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(bar)
+        root.addLayout(body, 1)
+
+        c, m, n = self.connection, self.monitor, self.network
+        c.host.setText(self.settings.value("host", "poom.local"))
+        c.connect_button.clicked.connect(self.connect_robot)
+        c.host.returnPressed.connect(self.connect_robot)
+        c.token.returnPressed.connect(self.connect_robot)
+        c.disconnect_button.clicked.connect(self.leave)
+        c.theme_button.clicked.connect(self.toggle_theme)
+        self.preferences.theme_button.clicked.connect(self.toggle_theme)
+        m.sensors_button.clicked.connect(self.toggle_sensors)
+        m.detect_button.clicked.connect(self.toggle_detection)
+        m.reset_button.clicked.connect(self.reset_person)
+        m.disconnect_button.clicked.connect(self.leave)
+        n.scan_button.clicked.connect(self.scan)
+        n.join_button.clicked.connect(self.join)
+        n.hotspot_button.clicked.connect(self.hotspot)
+        n.networks.currentItemChanged.connect(lambda item, _: item and n.ssid.setText(item.data(Qt.UserRole)))
+        self.mapping.start_button.clicked.connect(self.start_mapping)
+        self.mapping.stop_button.clicked.connect(self.close_sensors)
+        self.mapping.save_button.clicked.connect(self.save_map)
+        for page in (self.mapping, self.navigation):
+            page.load_button.clicked.connect(lambda _, p=page: self.load_map(p))
+            page.saved.itemDoubleClicked.connect(lambda _, p=page: self.load_map(p))
+
+    def page(self, key):
+        return self.preferences if key == "settings" else getattr(self, key)
+
+    def open_page(self, key):
+        if key in ("mapping", "navigation"):
+            self.list_maps()
+        self.pages.setCurrentWidget(self.page(key))
+        self.tabs[key].setChecked(True)
+
+    def current(self):
+        return next(key for key in self.tabs if self.page(key) is self.pages.currentWidget())
 
     def apply_theme(self, name):
         self.theme = name if name in theme.THEMES else "dark"
         self.setStyleSheet(theme.stylesheet(self.theme))
+        self.preferences.theme_name.set("Dark" if self.theme == "dark" else "Light")
+        for page in (self.mapping, self.navigation):
+            page.map.render_grid()
+        self.drawer.recolour()
+        self.update()
 
     def toggle_theme(self):
         self.apply_theme("light" if self.theme == "dark" else "dark")
         self.settings.setValue("theme", self.theme)
-        self.update()
 
-    def note(self, text):
-        self.log.addItem(f"{time.strftime('%H:%M:%S')}  {text}")
-        while self.log.count() > 200:
-            self.log.takeItem(0)
-        self.log.scrollToBottom()
+    # ---------------------------------------------------------------- messages
+    def log(self, level, text):
+        self.drawer.add(level, text)
 
     def say(self, text, level):
-        if self.state.text() != "● " + text:
-            self.note(text)
-        for label in self.states:
-            label.setText("● " + text)
-            label.setProperty("level", level)
-            label.style().unpolish(label)
-            label.style().polish(label)
+        """The outcome of what the user last asked for."""
+        for widget in (self.notice, self.connection.message, self.network.message):
+            widget.setText(text)
+            restyle(widget, "level", level)
 
-    def request(self, busy_text, path, on_success, body=None):
-        """Talk to the robot on a worker thread so the window never freezes."""
-        host, token = self.host.text().strip(), self.token.text()
-        for button in self.actions:
-            button.setEnabled(False)
+    def report(self, level, text):
+        self.say(text, {"INFO": "idle", "SUCCESS": "ok", "WARNING": "warn", "ERROR": "error"}[level])
+        self.log(level, text)
+
+    # ---------------------------------------------------------------- session
+    def forget_data(self):
+        """Nothing from an earlier session stays on screen."""
+        self.number += 1
+        self.pending = False          # a request to the robot service is in flight
+        self.ping_busy = self.map_busy = False
+        self.ping_at, self.ping_failed = None, ""
+        self.sensors = None           # what the robot service last said
+        self.booting_until = 0.0
+        self.follow = {}
+        self.frame_at = self.scan_at = self.result_at = None
+        self.camera_error = self.result_error = self.model_error = ""
+        self.frame_times = deque(maxlen=30)
+        self.infer_ms, self.people = None, 0
+        self.mapping_on = False       # this window asked for SLAM
+        self.map_seq, self.map_at, self.map_reply_at = 0, None, None
+        self.map_from_file = False
+        self.monitor.camera.clear(self.tr("ภาพจะมาเมื่อเริ่มตรวจจับบนคอม"))
+        self.monitor.radar.show_scan([])
+        self.mapping.map.clear()
+        self.network.connection.set(None)
+        self.network.address.set(None)
+        self.network.networks.clear()
+
+    def connect_robot(self):
+        if self.pending or self.session:
+            return
+        host, token = self.connection.host.text().strip(), self.connection.token.text()
+
+        def connected(status):
+            self.session = (host, token)
+            self.settings.setValue("host", host)
+            self.robot_name.setText(host)
+            self.heartbeat.start()
+            self.ping_at, self.sensors = time.monotonic(), status.get("sensors")
+            self.show_status(status)
+            self.report("SUCCESS", self.tr("เชื่อมต่อกับหุ่นแล้ว"))
+            if status["switch"]["state"] == "failed":
+                self.report("WARNING", self.tr("การเปลี่ยนเครือข่ายครั้งล่าสุดไม่สำเร็จ: ") + status["switch"]["message"])
+            self.open_page("monitor")
+
+        self.request(self.tr("กำลังเชื่อมต่อ..."), "/api/status", connected, to=(host, token))
+
+    def request(self, busy_text, path, on_success, body=None, to=None):
+        """One request to the robot service, off the GUI thread."""
+        host, token = to or self.session
+        number = self.number
+        self.pending = True
         self.say(busy_text, "warn")
 
         def work():
             try:
-                self.finished.emit(on_success, client.call(host, token, path, body), None)
+                self.finished.emit(number, on_success, client.call(host, token, path, body), None)
             except Exception as e:
-                self.finished.emit(on_success, None, str(e))
+                self.finished.emit(number, on_success, None, str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+        self.tick()
+
+    def done(self, number, on_success, result, error):
+        if number != self.number:
+            return
+        self.pending = False
+        if error:
+            self.report("ERROR", self.tr("ไม่สำเร็จ: ") + error)
+        else:
+            on_success(result)
+        self.tick()
+
+    def show_status(self, status):
+        self.network.connection.set(status["connection"] or self.tr("ไม่มีเครือข่าย"))
+        self.network.address.set(status["address"])
+
+    def ping(self):
+        """Is the robot still there? Also keeps sensors this window opened alive on the Pi."""
+        if not self.session or self.ping_busy:
+            return
+        self.ping_busy = True
+        number, (host, token) = self.number, self.session
+
+        def work():
+            try:
+                self.pinged.emit(number, client.call(host, token, "/api/ping"), None)
+            except Exception as e:
+                self.pinged.emit(number, None, str(e))
 
         threading.Thread(target=work, daemon=True).start()
 
-    def done(self, on_success, result, error):
-        for button in self.actions:
-            button.setEnabled(True)
+    def show_ping(self, number, reply, error):
+        if number != self.number:
+            return
+        self.ping_busy = False
         if error:
-            self.say("ไม่สำเร็จ: " + error, "error")
+            if not self.ping_failed:
+                self.report("ERROR", self.tr("ติดต่อหุ่นไม่ได้: ") + error)
+            self.ping_failed = error
         else:
-            on_success(result)
+            if self.ping_failed:
+                self.report("SUCCESS", self.tr("ติดต่อหุ่นได้อีกครั้ง"))
+            self.ping_failed, self.ping_at, self.sensors = "", time.monotonic(), reply.get("sensors")
+        self.tick()
 
-    def refresh(self):
-        self.request("กำลังเชื่อมต่อ...", "/api/status", self.show_status)
-
-    def show_status(self, status):
-        self.settings.setValue("host", self.host.text().strip())
-        self.robot_name.setText(self.host.text().strip())
-        if self.pages.currentIndex() == 0:
-            self.pages.setCurrentWidget(self.dashboard)
-        self.network.setText(f"{status['connection'] or 'ไม่มีเครือข่าย'}\nIP {status['address'] or '-'}")
-        switch = status["switch"]
-        if switch["state"] == "failed":
-            self.say("เชื่อมต่อแล้ว แต่การเปลี่ยนเครือข่ายครั้งล่าสุดไม่สำเร็จ: " + switch["message"], "warn")
-        else:
-            self.say("เชื่อมต่อกับหุ่นแล้ว", "ok")
-
-    def scan(self):
-        self.request("กำลังค้นหาเครือข่าย...", "/api/wifi", self.show_networks)
-
-    def show_networks(self, found):
-        self.networks.clear()
-        for n in found:
-            note = ("  •  มีรหัส" if n["secure"] else "") + ("  •  ใช้อยู่" if n["in_use"] else "")
-            item = QListWidgetItem(f"{n['ssid']}    {n['signal']}%{note}")
-            item.setData(Qt.UserRole, n["ssid"])
-            self.networks.addItem(item)
-        self.say(f"พบ {len(found)} เครือข่าย", "ok")
-
-    def tell_robot(self, path, body=None, daemon=True):
+    def tell_robot(self, path, body, daemon=True):
         """Background request to the robot that opened the sensors; errors don't matter (the Pi times out)."""
         def work(host, token):
             try:
@@ -273,9 +289,6 @@ class Station(QWidget):
                 pass
 
         threading.Thread(target=work, args=self.opened, daemon=daemon).start()
-
-    def ping(self):
-        self.tell_robot("/api/ping")
 
     def closeEvent(self, event):
         if self.stop_detection:
@@ -286,109 +299,264 @@ class Station(QWidget):
             self.tell_robot("/api/sensors", {"on": False}, daemon=False)
         super().closeEvent(event)
 
-    def open_sensors(self):
-        self.opened = (self.host.text().strip(), self.token.text())
-        self.heartbeat.start()
-        self.request("กำลังสั่งเปิดกล้องและ LiDAR...", "/api/sensors", self.sensors_opened, {"on": True})
+    def leave(self):
+        """Back to the connection page; whatever this window opened on the robot is closed."""
+        self.end_detection()
+        if self.opened:
+            self.tell_robot("/api/sensors", {"on": False})
+            self.opened = None
+        self.heartbeat.stop()
+        self.session = None
+        self.robot_name.setText("")
+        self.forget_data()
+        self.open_page("connection")
+        self.report("INFO", self.tr("ตัดการเชื่อมต่อแล้ว"))
+        self.tick()
 
-    def sensors_opened(self, _):
-        self.booting_until = time.monotonic() + 40
-        if self.stop_detection is None:
-            self.toggle_detection()
+    # ---------------------------------------------------------------- sensors and detection
+    def toggle_sensors(self):
+        self.close_sensors() if self.sensors else self.open_sensors()
+
+    def open_sensors(self, mapping=False):
+        if self.pending or not self.session:
+            return
+        self.opened = self.session
+        body = {"on": True, "mapping": True} if mapping else {"on": True}
+
+        def opened(_):
+            self.sensors, self.mapping_on = True, mapping
+            self.booting_until = time.monotonic() + 40
+            self.camera_error = ""
+            self.report("SUCCESS", self.tr("สั่งเปิดกล้องและ LiDAR แล้ว"))
+            if self.stop_detection is None:
+                self.toggle_detection()
+
+        self.request(self.tr("กำลังสั่งเปิดกล้องและ LiDAR..."), "/api/sensors", opened, body)
 
     def close_sensors(self):
+        if self.pending or not self.session:
+            return
         self.opened = None
-        self.heartbeat.stop()
-        if self.stop_detection:
-            self.stop_detection.set()
-        self.request("กำลังปิดกล้องและ LiDAR...", "/api/sensors",
-                     lambda _: self.say("ปิดกล้องและ LiDAR แล้ว", "ok"), {"on": False})
+        self.end_detection()
 
-    def camera_say(self, text, level):
-        if level == "error" and time.monotonic() < self.booting_until:
-            text, level = "รอกล้องและ LiDAR บนหุ่น ราว 20 วินาที...", "warn"
-        self.say(text, level)
+        def closed(_):
+            self.sensors, self.mapping_on = False, False
+            self.report("SUCCESS", self.tr("ปิดกล้องและ LiDAR แล้ว"))
+
+        self.request(self.tr("กำลังปิดกล้องและ LiDAR..."), "/api/sensors", closed, {"on": False})
 
     def toggle_detection(self):
         if self.stop_detection:
-            self.stop_detection.set()
-            self.detect_button.setEnabled(False)
+            self.end_detection()
+            self.report("INFO", self.tr("หยุดตรวจจับบนคอมแล้ว"))
+            return self.tick()
+        if not self.session:
             return
         self.stop_detection = stop = threading.Event()
+        self.model_error = self.camera_error = self.result_error = ""
+        self.frame_at = self.scan_at = self.result_at = None
         self.frame_times.clear()
-        self.detect_button.setText("หยุดตรวจจับ")
-        self.say("กำลังโหลดโมเดล YOLO...", "warn")
-        host, token = self.host.text().strip(), self.token.text()
+        self.monitor.camera.clear(self.tr("กำลังโหลดโมเดล YOLO..."))
+        self.log("INFO", self.tr("เริ่มตรวจจับบนคอม"))
+        number, (host, token) = self.number, self.session
 
         def work():
             try:
-                import yolo  # slow to import and optional: the network page works without it
-                client.run_detection(host, token, yolo.load(), self.frame.emit,
-                                     lambda text: self.camera_message.emit(text, "error"), stop,
-                                     self.reset_target)
+                import yolo  # slow to import and optional: everything else works without it
+                client.run_detection(
+                    host, token, yolo.load(),
+                    lambda *frame: stop.is_set() or self.frame.emit(number, *frame),
+                    lambda source, text: stop.is_set() or self.trouble.emit(number, source, text),
+                    stop, self.reset_target, lambda: stop.is_set() or self.sent.emit(number))
             except Exception as e:
-                self.camera_message.emit("ตรวจจับไม่ได้: " + str(e), "error")
-            self.camera_stopped.emit()
+                stop.is_set() or self.trouble.emit(number, "model", f"{type(e).__name__}: {e}")
+
+        threading.Thread(target=work, daemon=True).start()
+        self.tick()
+
+    def end_detection(self):
+        if self.stop_detection:
+            self.stop_detection.set()
+            self.stop_detection = None
+        self.follow = {}
+        self.frame_at = self.scan_at = self.result_at = None
+        self.camera_error = self.result_error = self.model_error = ""
+        self.monitor.camera.clear(self.tr("ภาพจะมาเมื่อเริ่มตรวจจับบนคอม"))
+        self.monitor.radar.show_scan([])
+        self.mapping.map.scan = []
+
+    def reset_person(self):
+        self.reset_target.set()
+        self.log("INFO", self.tr("สั่งล็อกคนใหม่"))
+
+    def show_frame(self, number, jpeg, boxes, infer_ms, follow):
+        if number != self.number or self.stop_detection is None:
+            return
+        now = time.monotonic()
+        if self.camera_error:
+            self.log("SUCCESS", self.tr("ภาพจากกล้องกลับมาแล้ว"))
+        self.camera_error = ""  # only the camera's own trouble; other subsystems keep theirs
+        self.frame_at, self.follow = now, follow
+        self.frame_times.append(now)
+        self.infer_ms, self.people = infer_ms, len(boxes)
+        self.monitor.camera.show_frame(QImage.fromData(jpeg), boxes, follow.get("target"))
+        self.monitor.camera.set_stale("")
+        if follow.get("scan"):
+            self.scan_at = now
+            self.monitor.radar.show_scan(follow["scan"])
+        self.mapping.map.scan = follow.get("scan", [])
+        self.tick()
+        for key, value in (("state", self.follow_state()), ("lock", None if self.follow.get("locked") == "wait" else self.lock_text()),
+                           ("seen", self.seen_text())):
+            if self.changes.update(key, value, now):
+                self.log("INFO", value)
+
+    def show_trouble(self, number, source, message):
+        if number != self.number or self.stop_detection is None:
+            return
+        if source == "model":
+            self.model_error = message
+            self.stop_detection.set()
+            self.stop_detection = None
+            self.monitor.camera.clear(self.tr("ตรวจจับบนคอมไม่ได้ ดูรายละเอียดใน Event Log"))
+            self.report("ERROR", self.tr("ตรวจจับบนคอมไม่ได้: ") + message)
+        elif source == "camera":
+            if time.monotonic() < self.booting_until:
+                self.say(self.tr("รอกล้องและ LiDAR บนหุ่น ราว 20 วินาที..."), "warn")
+            elif message != self.camera_error:
+                self.camera_error = message
+                self.report("ERROR", self.tr("กล้อง: ") + message)
+        elif message != self.result_error:
+            self.result_error = message
+            self.report("ERROR", self.tr("ส่งผลตรวจจับ: ") + message)
+        self.tick()
+
+    def result_sent(self, number):
+        if number != self.number or self.stop_detection is None:
+            return
+        if self.result_error:
+            self.log("SUCCESS", self.tr("ส่งผลตรวจจับได้อีกครั้ง"))
+        self.result_error, self.result_at = "", time.monotonic()
+
+    def follow_state(self):
+        state = self.follow.get("state")
+        return FOLLOW_STATES.get(state, state)
+
+    def lock_text(self):
+        if self.follow.get("locked") == "wait":
+            return self.tr("รอล็อก ") + f"{math.ceil(self.follow.get('lock_wait', 0))} s"
+        return {"yes": self.tr("ล็อกคนแล้ว"), "no": self.tr("ยังไม่ล็อกคน")}.get(self.follow.get("locked"))
+
+    def seen_text(self):
+        if self.follow.get("locked") != "yes":
+            return None
+        return self.tr("พบเป้าหมาย") if "target" in self.follow else self.tr("มองไม่เห็นเป้าหมาย")
+
+    # ---------------------------------------------------------------- maps
+    def start_mapping(self):
+        button = self.mapping.start_button
+        if not self.session or self.pending:
+            return
+        if self.mapping.map.meta and not self.confirmed(button, "new map"):
+            return self.say(self.tr("กดอีกครั้งเพื่อเริ่มแผนที่ใหม่ (แผนที่ที่ยังไม่บันทึกจะหาย)"), "warn")
+        self.mapping.map.clear()
+        self.map_seq, self.map_at, self.map_reply_at, self.map_from_file = 0, None, None, False
+        self.open_sensors(mapping=True)
+
+    def poll_map(self):
+        if not self.session or self.map_busy or self.map_from_file:
+            return
+        if not (self.mapping_on or self.current() == "mapping"):
+            return
+        self.map_busy = True
+        number, (host, token), seq = self.number, self.session, self.map_seq
+
+        def work():
+            try:
+                self.map_received.emit(number, client.fetch_map(host, token, seq))
+            except RuntimeError:
+                self.map_received.emit(number, None)
 
         threading.Thread(target=work, daemon=True).start()
 
-    def show_frame(self, jpeg, boxes, infer_ms, follow):
-        if self.stop_detection is None or self.stop_detection.is_set():
+    def show_map(self, number, found):
+        if number != self.number:
             return
-        image = QImage.fromData(jpeg)
-        painter = QPainter(image)
-        painter.setPen(QPen(QColor(theme.THEMES[self.theme]["ok"]), 3))
-        for x1, y1, x2, y2, confidence in boxes:
-            painter.drawRect(int(x1), int(y1), int(x2 - x1), int(y2 - y1))
-            painter.drawText(int(x1) + 4, int(y1) + 16, f"{confidence:.0%}")
-        if "target" in follow:  # the person the robot follows
-            x1, y1, x2, y2 = follow["target"]
-            painter.setPen(QPen(QColor(theme.current["accent"]), 5))
-            arm = max(12, (x2 - x1) // 5)
-            for x, dx in ((x1, arm), (x2, -arm)):
-                for y, dy in ((y1, arm), (y2, -arm)):
-                    painter.drawLine(x, y, x + dx, y)
-                    painter.drawLine(x, y, x, y + dy)
-            painter.drawText(x1 + 8, y1 + 30, "เป้าหมาย")
-        painter.end()
-        self.video.setPixmap(QPixmap.fromImage(image).scaled(
-            self.video.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        self.frame_times.append(time.monotonic())
-        span = self.frame_times[-1] - self.frame_times[0]
-        fps = (len(self.frame_times) - 1) / span if span > 0 else 0.0
-        self.detection_info.setText(f"{fps:.0f} FPS  พบ {len(boxes)} คน  YOLO {infer_ms:.0f} ms")
-        self.show_follow(follow)
-        if self.state.property("level") != "ok":
-            self.say("รับภาพจากหุ่นแล้ว", "ok")
+        self.map_busy = False
+        if found is None or self.map_from_file:
+            return
+        meta, cells = found
+        view = self.mapping.map
+        view.show_map(meta, cells)
+        if view.meta is None:  # the picture was skipped: ask for all of it next time
+            self.map_seq = 0
+            return
+        self.map_reply_at = time.monotonic()
+        if meta["seq"] != self.map_seq and cells is not None:
+            if self.map_at is None:
+                self.log("SUCCESS", self.tr("ได้แผนที่จากหุ่นแล้ว"))
+            self.map_seq, self.map_at = meta["seq"], self.map_reply_at
 
-    def show_follow(self, follow):
-        scan = follow.get("scan", [])
-        self.radar.show_scan(scan)
-        self.radar_info.setText(f"วงประ {Radar.AVOID_M} ม. = เริ่มหลบ" if scan else "ยังไม่มีข้อมูล")
-        command = follow.get("cmd")
-        vx, vy, wz = command or (None, None, None)
-        distance = follow.get("distance") or None
-        for key, value in (("vx", vx), ("vy", vy), ("wz", wz), ("distance", distance)):
-            self.gauges[key].set_value(value)
-        state = STATES.get(follow.get("state"), follow.get("state"))
-        lock = {"yes": "ล็อกคนแล้ว", "no": "ยังไม่ล็อกคน"}.get(follow.get("locked"))
-        self.follow_action.setText(client.describe_command(vx, vy, wz) if command else "—")
-        self.follow_info.setText("  ".join(filter(None, (state, lock))) or "ยังไม่มีข้อมูลจากโหมดตามคน")
-        seen = None
-        if follow.get("locked") == "yes":
-            seen = "พบเป้าหมาย" if "target" in follow else "มองไม่เห็นเป้าหมาย"
-        now = time.monotonic()
-        for key, value in (("state", state), ("lock", lock), ("seen", seen)):
-            if self.changes.update(key, value, now):
-                self.note(value)
+    def save_map(self):
+        view = self.mapping.map
+        if view.meta is None:
+            return
+        name = self.mapping.name.text().strip() or time.strftime("map_%Y%m%d_%H%M%S")
+        if not client.map_name_ok(name):
+            return self.report("ERROR", self.tr("ชื่อแผนที่มีอักขระที่ใช้ไม่ได้"))
+        exists = os.path.exists(os.path.join(MAP_FOLDER, name + ".yaml"))
+        if exists and not self.confirmed(self.mapping.save_button, name):
+            return self.say(self.tr("มีแผนที่ชื่อนี้แล้ว กดอีกครั้งเพื่อเขียนทับ"), "warn")
+        try:
+            client.save_map(MAP_FOLDER, name, view.meta, view.cells)
+        except OSError as e:
+            return self.report("ERROR", self.tr("บันทึกแผนที่ไม่สำเร็จ: ") + str(e))
+        self.list_maps()
+        self.report("SUCCESS", self.tr("บันทึกแผนที่แล้ว: ") + name)
 
-    def stopped(self):
-        self.stop_detection = None
-        self.detect_button.setEnabled(True)
-        self.detect_button.setText("ตรวจจับคนบนคอม")
-        self.video.setText("ยังไม่มีภาพ")
-        self.show_follow({})
-        self.detection_info.setText("หุ่นตรวจจับเองบน Pi")
+    def list_maps(self):
+        try:
+            names = sorted(f[:-5] for f in os.listdir(MAP_FOLDER) if f.endswith(".yaml"))
+        except OSError:
+            names = []
+        for page in (self.mapping, self.navigation):
+            chosen = page.saved.currentItem().text() if page.saved.currentItem() else None
+            page.saved.clear()
+            for name in names:
+                page.saved.addItem(QListWidgetItem(name))
+                if name == chosen:
+                    page.saved.setCurrentRow(page.saved.count() - 1)
+
+    def load_map(self, page):
+        item = page.saved.currentItem()
+        if item is None:
+            return self.say(self.tr("เลือกแผนที่ในรายการก่อน"), "warn")
+        if page is self.mapping and self.mapping_on:
+            return self.say(self.tr("หยุดทำแผนที่ก่อนเปิดไฟล์"), "warn")
+        try:
+            meta, cells = client.load_map(os.path.join(MAP_FOLDER, item.text() + ".yaml"))
+        except (OSError, ValueError, KeyError) as e:
+            return self.report("ERROR", self.tr("เปิดแผนที่ไม่ได้: ") + str(e))
+        page.map.clear()
+        page.map.show_map(meta, cells)
+        if page is self.mapping:
+            self.map_from_file = True
+            self.mapping.name.setText(item.text())
+        self.report("INFO", self.tr("เปิดแผนที่จากไฟล์: ") + item.text())
+        self.tick()
+
+    # ---------------------------------------------------------------- network
+    def scan(self):
+        self.request(self.tr("กำลังค้นหาเครือข่าย..."), "/api/wifi", self.show_networks)
+
+    def show_networks(self, found):
+        self.network.networks.clear()
+        for n in found:
+            note = (self.tr("  |  มีรหัส") if n["secure"] else "") + (self.tr("  |  ใช้อยู่") if n["in_use"] else "")
+            item = QListWidgetItem(f"{n['ssid']}    {n['signal']}%{note}")
+            item.setData(Qt.UserRole, n["ssid"])
+            self.network.networks.addItem(item)
+        self.report("SUCCESS", self.tr("พบเครือข่าย: ") + str(len(found)))
 
     def confirmed(self, button, what):
         """True on the second press within 6 s: a confirmation without a popup."""
@@ -397,7 +565,7 @@ class Station(QWidget):
             return True
         self.disarm(button)
         button.label, button.armed = button.text(), what
-        button.setText("กดอีกครั้งเพื่อยืนยัน")
+        button.setText(self.tr("กดอีกครั้งเพื่อยืนยัน"))
         QTimer.singleShot(6000, button, lambda: self.disarm(button))
         return False
 
@@ -406,38 +574,157 @@ class Station(QWidget):
             button.setText(button.label)
             button.armed = None
 
-    def leave(self):
-        """Back to the login page; whatever this window opened on the robot is closed."""
-        if self.stop_detection:
-            self.stop_detection.set()
-        if self.opened:
-            self.tell_robot("/api/sensors", {"on": False})
-            self.opened = None
-            self.heartbeat.stop()
-        self.pages.setCurrentIndex(0)
-        self.say("ตัดการเชื่อมต่อแล้ว", "idle")
-
     def change(self, path, body):
-        self.request("กำลังสั่งเปลี่ยนเครือข่าย...", path, self.changing, body)
+        def changing(_):
+            self.network.password.clear()
+            self.leave()
+            self.report("WARNING", self.tr(
+                "การเชื่อมต่ออาจหลุด รอราว 1 นาที ต่อคอมเข้าเครือข่ายเดียวกับหุ่น แล้วกดเชื่อมต่ออีกครั้ง"))
 
-    def changing(self, _):
-        self.password.clear()
-        self.network.setText("กำลังเปลี่ยน...")
-        self.leave()
-        self.say("การเชื่อมต่ออาจหลุด รอราว 1 นาที ต่อคอมเข้าเครือข่ายเดียวกับหุ่น แล้วกดเชื่อมต่ออีกครั้ง", "warn")
+        self.request(self.tr("กำลังสั่งเปลี่ยนเครือข่าย..."), path, changing, body)
 
-    def join(self, button):
-        ssid = self.ssid.text()
+    def join(self):
+        ssid = self.network.ssid.text()
         if not ssid:
-            return self.say("เลือกหรือพิมพ์ชื่อเครือข่ายก่อน", "error")
-        if not self.confirmed(button, ssid):
-            return self.say(f"กดอีกครั้งเพื่อให้หุ่นต่อ {ssid} (ถ้าต่อไม่ได้จะกลับเครือข่ายเดิม)", "warn")
-        self.change("/api/wifi", {"ssid": ssid, "password": self.password.text()})
+            return self.say(self.tr("เลือกหรือพิมพ์ชื่อเครือข่ายก่อน"), "error")
+        if not self.confirmed(self.network.join_button, ssid):
+            return self.say(self.tr("กดอีกครั้งเพื่อให้หุ่นต่อเครือข่ายนี้ (ถ้าต่อไม่ได้จะกลับเครือข่ายเดิม): ") + ssid, "warn")
+        self.change("/api/wifi", {"ssid": ssid, "password": self.network.password.text()})
 
-    def hotspot(self, button):
-        if not self.confirmed(button, "hotspot"):
-            return self.say("กดอีกครั้งเพื่อให้หุ่นปล่อย Hotspot (คอมต้องต่อ Wi-Fi ชื่อ AMR-...)", "warn")
+    def hotspot(self):
+        if not self.confirmed(self.network.hotspot_button, "hotspot"):
+            return self.say(self.tr("กดอีกครั้งเพื่อให้หุ่นปล่อย Hotspot (คอมต้องต่อ Wi-Fi ชื่อ AMR-...)"), "warn")
         self.change("/api/hotspot", {})
+
+    # ---------------------------------------------------------------- periodic redraw
+    def states(self, now):
+        """One state per subsystem, each from its own evidence."""
+        detecting = self.stop_detection is not None
+        robot = OFFLINE if not self.session or self.ping_failed else freshness(self.ping_at, now, PING)
+        camera = ERROR if self.camera_error else freshness(self.frame_at, now, FRAME) if detecting else UNAVAILABLE
+        lidar = freshness(self.scan_at, now, FRAME) if detecting else UNAVAILABLE
+        detection = (ERROR if self.model_error else OFFLINE if not detecting
+                     else freshness(self.frame_at, now, FRAME))
+        result = (ERROR if self.result_error else OFFLINE if not detecting
+                  else freshness(self.result_at, now, FRAME))
+        return {"robot": robot, "camera": camera, "lidar": lidar, "detection": detection, "result": result}
+
+    def tick(self):
+        now = time.monotonic()
+        states = self.states(now)
+        self.robot_tag.set(states["robot"], self.ping_failed)
+        self.connection.tag.set(states["robot"], self.ping_failed)
+        errors = {"camera": self.camera_error, "detection": self.model_error, "result": self.result_error}
+        for key, tag in self.monitor.tags.items():
+            tag.set(states[key], errors.get(key, ""))
+        self.show_camera(states["camera"], now)
+        self.show_lidar(states["lidar"], now)
+        self.show_telemetry(states["camera"] == LIVE)
+        self.show_controls(states["robot"])
+        self.show_mapping(now)
+        self.show_diagnostics(states)
+        self.poll_map()
+
+    def age(self, stamp, now):
+        return "" if stamp is None else f" {now - stamp:.0f} s"
+
+    def show_camera(self, state, now):
+        m = self.monitor
+        if state in (STALE, OFFLINE, ERROR) and self.frame_at is not None:
+            m.camera.set_stale(f"{state}  |  " + self.tr("ภาพเก่า") + self.age(self.frame_at, now))
+        parts = []
+        if state == LIVE:
+            span = self.frame_times[-1] - self.frame_times[0] if self.frame_times else 0
+            fps = (len(self.frame_times) - 1) / span if span > 0 else 0.0
+            parts = [f"{fps:.0f} FPS", f"YOLO {self.infer_ms:.0f} ms", f"{self.people} " + self.tr("คน"), "PC"]
+        m.camera_info.setText("   ".join(parts))
+
+    def show_lidar(self, state, now):
+        radar = self.monitor.radar
+        if state == STALE:
+            radar.set_stale(f"STALE{self.age(self.scan_at, now)}")
+        elif state in (OFFLINE, UNAVAILABLE) and radar.bins:
+            radar.show_scan([])
+        returns = sum(1 for cm in radar.bins if cm)
+        self.monitor.radar_info.setText(f"{returns} points   avoid {radar.AVOID_M} m" if state == LIVE else
+                                        self.tr("ข้อมูลเก่า") if state == STALE else self.tr("ไม่มีข้อมูล"))
+
+    def show_telemetry(self, live):
+        """Follower values older than the limit are blanked, never left looking current."""
+        m = self.monitor
+        follow = self.follow if live else {}
+        command = follow.get("cmd")
+        vx, vy, wz = command or (None, None, None)
+        for key, value in (("vx", vx), ("vy", vy), ("wz", wz)):
+            m.velocity[key].set_value(value)
+        m.follow["state"].set(self.follow_state() if live else None)
+        m.follow["command"].set(client.describe_command(vx, vy, wz) if command else None)
+        m.follow["target"].set((self.seen_text() or self.lock_text()) if live else None)
+        distance = follow.get("distance")
+        m.follow["distance"].set(f"{distance:.2f} m" if distance else None)
+
+    def show_controls(self, robot):
+        m = self.monitor
+        ready = bool(self.session) and robot == LIVE and not self.pending
+        detecting = self.stop_detection is not None
+        self.connection.connect_button.setEnabled(not self.session and not self.pending)
+        self.connection.disconnect_button.setVisible(bool(self.session))
+        self.connection.host.setEnabled(not self.session)
+        self.connection.token.setEnabled(not self.session)
+        m.sensors_button.set_label(self.tr("ปิดกล้อง + LiDAR") if self.sensors else self.tr("เปิดกล้อง + LiDAR"),
+                                   primary=not self.sensors)
+        m.sensors_button.setEnabled(ready)
+        m.detect_button.set_label(self.tr("หยุดตรวจจับบนคอม") if detecting else self.tr("เริ่มตรวจจับบนคอม"))
+        m.detect_button.setEnabled(bool(self.session) and (detecting or robot == LIVE))
+        m.reset_button.setEnabled(detecting and self.frame_at is not None)
+        m.disconnect_button.setEnabled(bool(self.session))
+        for button in (self.network.scan_button, self.network.join_button, self.network.hotspot_button):
+            button.setEnabled(ready)
+        self.mapping.start_button.setEnabled(ready)
+        self.mapping.stop_button.setEnabled(ready and self.mapping_on)
+        self.mapping.save_button.setEnabled(self.mapping.map.meta is not None)
+        for key, _, needs_robot in MODULES:
+            self.tabs[key].setEnabled(bool(self.session) or not needs_robot)
+
+    def show_mapping(self, now):
+        page, view = self.mapping, self.mapping.map
+        state = UNAVAILABLE if self.map_from_file else freshness(self.map_at, now, MAP)
+        if state == LIVE and self.map_reply_at and now - self.map_reply_at > MAP[0]:
+            state = STALE
+        page.tag.set(state)
+        stale = ""
+        if view.meta and self.map_from_file:
+            stale = self.tr("แผนที่จากไฟล์")
+        elif view.meta and state != LIVE:
+            stale = f"{state}  |  " + self.tr("ไม่ใช่แผนที่สด")
+        view.stale = stale
+        meta = view.meta
+        page.resolution.set(f"{meta['res']:.3f} m/cell" if meta else None)
+        page.size.set(f"{meta['w'] * meta['res']:.1f} x {meta['h'] * meta['res']:.1f} m" if meta else None)
+        pose = meta.get("pose") if meta and state == LIVE else None
+        page.position.set(f"{pose[0]:.2f}, {pose[1]:.2f} m" if pose else None)
+        page.map_info.setText(page.name.text() if self.map_from_file else "")
+        view.update()
+
+    def show_diagnostics(self, states):
+        rows = self.diagnostics.rows
+        command = self.follow.get("cmd") if states["camera"] == LIVE else None
+        known = {
+            "Robot service": states["robot"],
+            "Network": self.network.connection.value.text(),
+            "IP address": self.network.address.value.text(),
+            "Pi sensors": None if self.sensors is None or states["robot"] != LIVE else
+            ("ON" if self.sensors else "OFF"),
+            "Camera": states["camera"],
+            "RPLIDAR C1": states["lidar"],
+            "LiDAR returns": str(sum(1 for cm in self.monitor.radar.bins if cm)) if states["lidar"] == LIVE else None,
+            "Frame rate": self.monitor.camera_info.text().split("   ")[0],
+            "Inference": f"{self.infer_ms:.0f} ms" if states["detection"] == LIVE else None,
+            "Commanded speed": "{:+.2f} {:+.2f} {:+.2f}".format(*command) if command else None,
+        }
+        for name, value in known.items():
+            value = "UNAVAILABLE" if value in (None, "", "—") else value
+            rows[name].set(value, "idle" if value == "UNAVAILABLE" else LEVEL.get(value))
 
 
 def main():

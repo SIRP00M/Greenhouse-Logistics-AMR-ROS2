@@ -56,6 +56,14 @@ class PicoMotorBridge(Node):
         self.declare_parameter("max_linear_y", 0.50)
         self.declare_parameter("max_angular_z", 1.50)
 
+        # Robot geometry, measured: must match firmware/pico/robot_values.py
+        self.declare_parameter("wheel_radius", 0.0498)
+        self.declare_parameter("track_width", 0.2855)
+        self.declare_parameter("wheel_base", 0.465)
+        self.declare_parameter("strafe_scale_left", 0.893)
+        self.declare_parameter("strafe_scale_right", 0.922)
+        self.declare_parameter("max_wheel_rad_s", 4.5)     # the Pico's speed at MOTOR 1000
+
         self.declare_parameter("cmd_timeout", 0.50)
         self.declare_parameter("send_rate", 20.0)
 
@@ -75,6 +83,9 @@ class PicoMotorBridge(Node):
         self.max_linear_x = float(self.get_parameter("max_linear_x").value)
         self.max_linear_y = float(self.get_parameter("max_linear_y").value)
         self.max_angular_z = float(self.get_parameter("max_angular_z").value)
+        for name in ("wheel_radius", "track_width", "wheel_base", "strafe_scale_left",
+                     "strafe_scale_right", "max_wheel_rad_s"):
+            setattr(self, name, float(self.get_parameter(name).value))
         self.cmd_timeout = float(self.get_parameter("cmd_timeout").value)
         self.send_rate = float(self.get_parameter("send_rate").value)
 
@@ -180,32 +191,22 @@ class PicoMotorBridge(Node):
         )
 
     def calculate_motor_commands(self):
-        x = self.latest_cmd.linear.x / max(self.max_linear_x, 1e-6)
-        y = self.latest_cmd.linear.y / max(self.max_linear_y, 1e-6)
-        z = self.latest_cmd.angular.z / max(self.max_angular_z, 1e-6)
+        """/cmd_vel (m/s, rad/s) -> wheel speeds as a fraction of the Pico's maximum, FL FR RL RR."""
+        vx = self.clamp(self.latest_cmd.linear.x, -self.max_linear_x, self.max_linear_x)
+        vy = self.clamp(self.latest_cmd.linear.y, -self.max_linear_y, self.max_linear_y)
+        wz = self.clamp(self.latest_cmd.angular.z, -self.max_angular_z, self.max_angular_z)
 
-        x = self.clamp(x, -1.0, 1.0)
-        y = self.clamp(y, -1.0, 1.0)
-        z = self.clamp(z, -1.0, 1.0)
+        # rollers slip sideways, so the wheels must turn further than the robot moves
+        vy /= self.strafe_scale_left if vy > 0 else self.strafe_scale_right
+        turn = wz * (self.track_width + self.wheel_base) / 2.0
 
-        fl = x - y - z
-        fr = x + y + z
-        rl = x + y - z
-        rr = x - y + z
+        wheels = [(vx - vy - turn), (vx + vy + turn), (vx + vy - turn), (vx - vy + turn)]
+        wheels = [w / self.wheel_radius / self.max_wheel_rad_s for w in wheels]
 
-        peak = max(abs(fl), abs(fr), abs(rl), abs(rr), 1.0)
+        # too fast for one wheel: slow all four together so the direction is kept
+        peak = max(1.0, *(abs(w) for w in wheels))
 
-        fl /= peak
-        fr /= peak
-        rl /= peak
-        rr /= peak
-
-        return [
-            int(round(fl * self.max_command)),
-            int(round(fr * self.max_command)),
-            int(round(rl * self.max_command)),
-            int(round(rr * self.max_command)),
-        ]
+        return [int(round(w / peak * self.max_command)) for w in wheels]
 
     # ========================================================
     # SERIAL LINK (open / close / reconnect)
@@ -464,6 +465,13 @@ class PicoMotorBridge(Node):
             msg = Int16MultiArray()
             msg.data = channels
             self.rc_pub.publish(msg)
+            return
+
+        if parts[0] == "FAULT":
+            # "FAULT STALL ...": the Pico stopped a wheel that did not turn and waits for a zero command
+            self.note_valid_telemetry()
+            self.last_error = line
+            self.get_logger().error(f"Pico: {line}")
             return
 
         if line in VALID_STATUS_WORDS:

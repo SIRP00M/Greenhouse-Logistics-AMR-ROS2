@@ -20,7 +20,8 @@ MAX_BOXES = 50
 
 class RemoteLink:
 
-    def __init__(self, token, latest_frame, encode, max_age_s=MAX_AGE_S, clock=time.perf_counter, status=dict, reset=lambda: None):
+    def __init__(self, token, latest_frame, encode, max_age_s=MAX_AGE_S, clock=time.perf_counter, status=dict, reset=lambda: None,
+                 map_reply=lambda have_seq: None):
         """latest_frame() -> (sequence, capture_time, image) or None; encode(image) -> JPEG bytes."""
         self.token = token
         self.latest_frame = latest_frame
@@ -29,6 +30,7 @@ class RemoteLink:
         self.clock = clock
         self.status = status  # () -> dict of follower values, shown on the PC
         self.reset = reset  # () -> forget the followed person
+        self.map_reply = map_reply  # (sequence the PC has) -> (meta, compressed cells) or None
         self.lock = threading.Lock()
         self.sent = {}  # sequence -> (capture_time, image) of frames handed to the PC
         self.result = None
@@ -86,13 +88,15 @@ class RemoteLink:
             def do_POST(self):
                 if not hmac.compare_digest(self.headers.get("X-Token", "").encode(), link.token.encode()):
                     return self.send_error(401)
-                if self.path != "/api/detect":
+                if self.path not in ("/api/detect", "/api/map"):
                     return self.send_error(404)
                 try:
                     length = int(self.headers.get("Content-Length", 0))
                     if not 0 <= length <= 10000:
                         raise ValueError
                     data = json.loads(self.rfile.read(length) or "{}")
+                    if self.path == "/api/map":
+                        return self.send_map(data.get("seq"))
                     if "boxes" in data:
                         link.submit(data)
                     after = data.get("after")
@@ -113,6 +117,18 @@ class RemoteLink:
                 self.send_header("X-Follow", json.dumps(link.status()))
                 self.end_headers()
                 self.wfile.write(frame[1])
+
+            def send_map(self, have_seq):
+                reply = link.map_reply(have_seq)
+                if reply is None:
+                    return self.send_error(503)
+                meta, cells = reply
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(cells)))
+                self.send_header("X-Map", json.dumps(meta))
+                self.end_headers()
+                self.wfile.write(cells)
 
             def log_message(self, *args):
                 pass

@@ -1,6 +1,7 @@
 """Lightweight kinematic mecanum drivetrain. SIMULATED: no torque, slip, load or battery model.
 
-Parameter provenance: every default below is an ASSUMPTION (source tag in PARAM_SOURCE), not a hardware measurement.
+Parameter provenance: see PARAM_SOURCE. Geometry was measured on the robot; motor lag, directions and deadband are
+assumptions, so results are still SIMULATED.
 Wheel order everywhere: FL, FR, RL, RR. Command mix matches serial_bridge (fl=x-y-z, fr=x+y+z, rl=x+y-z, rr=x-y+z).
 """
 import math
@@ -9,11 +10,13 @@ from dataclasses import dataclass, field
 
 @dataclass
 class DrivetrainConfig:
-    ticks_per_rev: float = 1800.0                # production default, NOT verified on hardware
-    wheel_radius: float = 0.0508                 # production odometry default, NOT measured here
-    track_width: float = 0.30                    # production odometry default
-    wheel_base: float = 0.46                     # production odometry default
-    max_wheel_rad_s: float = 10.0                # ASSUMPTION: wheel speed at |cmd|=1000
+    ticks_per_rev: float = 7392.0                # measured 2026-12-26 (4x count)
+    wheel_radius: float = 0.0498                 # measured, effective
+    track_width: float = 0.2855                  # measured, effective
+    wheel_base: float = 0.465                    # measured
+    strafe_scale_left: float = 0.893             # measured: real / wheel distance
+    strafe_scale_right: float = 0.922
+    max_wheel_rad_s: float = 4.5                 # firmware MAX_WHEEL_RAD_S: wheel speed at |cmd|=1000
     motor_lag_s: float = 0.15                    # ASSUMPTION: first-order speed lag
     wheel_dir: list = field(default_factory=lambda: [1, 1, 1, 1])    # +1: positive cmd => forward roll
     encoder_dir: list = field(default_factory=lambda: [1, 1, 1, 1])  # +1: forward roll => ticks increase
@@ -21,9 +24,10 @@ class DrivetrainConfig:
 
 
 PARAM_SOURCE = {
-    "ticks_per_rev": "production-default-unverified", "wheel_radius": "production-default-unverified",
-    "track_width": "production-default-unverified", "wheel_base": "production-default-unverified",
-    "max_wheel_rad_s": "assumption", "motor_lag_s": "assumption", "wheel_dir": "assumption",
+    "ticks_per_rev": "measured-2026-12-26", "wheel_radius": "measured-2026-12-26",
+    "track_width": "measured-2026-12-26", "wheel_base": "measured-2026-12-26",
+    "strafe_scale_left": "measured-2026-12-26", "strafe_scale_right": "measured-2026-12-26",
+    "max_wheel_rad_s": "firmware-limit", "motor_lag_s": "assumption", "wheel_dir": "assumption",
     "encoder_dir": "assumption", "deadband_cmd": "assumption",
 }
 
@@ -71,4 +75,6 @@ class VirtualDrivetrain:
         r = c.wheel_radius
         fl, fr, rl, rr = (w * r for w in self.w)
         k = c.track_width / 2 + c.wheel_base / 2
-        return ((fl + fr + rl + rr) / 4, (-fl + fr + rl - rr) / 4, (-fl + fr - rl + rr) / (4 * k))
+        vy = (-fl + fr + rl - rr) / 4
+        vy *= c.strafe_scale_left if vy > 0 else c.strafe_scale_right
+        return ((fl + fr + rl + rr) / 4, vy, (-fl + fr - rl + rr) / (4 * k))

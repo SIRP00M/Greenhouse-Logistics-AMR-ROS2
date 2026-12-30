@@ -40,21 +40,52 @@ def modes(env):
 
 
 def test_pwm_zero_at_init(env, fw):
-    assert len(fw.motors) == 4
-    assert env.duties(fw) == [(0, 0)] * 4
+    assert env.duties(fw) == [0] * 4
     assert env.max_duty_seen(fw) == 0
 
 
-def test_wheel_order_pwm_pins(env, fw):
-    # FL, FR, RL, RR -> RPWM pin of each motor object
-    assert [r.pin.id for r, l in fw.motors] == [6, 2, 8, 4]
-    assert [l.pin.id for r, l in fw.motors] == [7, 3, 9, 5]
+def test_wheel_order_and_closed_loop_reaches_command(env, fw):
+    # +-1000 = +-MAX_WHEEL_RAD_S; every wheel settles at its own target, forward positive
     confirm(fw)
     tick(env, fw, ch9=HIGH)
-    env.send_line("MOTOR 100 200 300 400")
+    command = [1000, 750, -500, 250]
+    for _ in range(300):
+        env.send_line("MOTOR %d %d %d %d" % tuple(command))
+        tick(env, fw, ch9=HIGH)
+    for i, c in enumerate(command):
+        assert env.board.speed(i) == pytest.approx(c / 1000 * fw.MAX_WHEEL_RAD_S, abs=0.25), i
+
+
+def test_speed_ramps_up_and_small_command_is_stop(env, fw):
+    confirm(fw)
     tick(env, fw, ch9=HIGH)
-    exp = [100, 200, 300, 400]
-    assert [r.duty_u16() for r, l in fw.motors] == [v * 65535 // 1000 for v in exp]
+    env.send_line("MOTOR 1000 1000 1000 1000")
+    tick(env, fw, 10, ch9=HIGH)              # 50 ms: far from full speed
+    assert 0 < max(fw.wheel_target) <= fw.MAX_WHEEL_ACCEL * 0.06
+    env.send_line("MOTOR 20 20 20 20")       # below MIN_WHEEL_RAD_S
+    tick(env, fw, 5, ch9=HIGH)
+    assert env.duties(fw) == [0] * 4
+
+
+def test_stalled_wheel_stops_and_latches(env, fw):
+    confirm(fw)
+    tick(env, fw, ch9=HIGH)
+    env.board.follow = False
+    for _ in range(200):                     # 1 s
+        env.send_line("MOTOR 600 600 600 600")
+        tick(env, fw, ch9=HIGH)
+    assert any(l.startswith("FAULT STALL") for l in env.lines())
+    assert env.duties(fw) == [0] * 4
+    env.board.follow = True
+    env.send_line("MOTOR 600 600 600 600")
+    tick(env, fw, 20, ch9=HIGH)
+    assert env.duties(fw) == [0] * 4         # still latched
+    env.send_line("STOP")
+    tick(env, fw, ch9=HIGH)
+    for _ in range(40):
+        env.send_line("MOTOR 600 600 600 600")
+        tick(env, fw, ch9=HIGH)
+    assert all(d > 0 for d in env.duties(fw))
 
 
 @pytest.mark.parametrize("ch9", [LOW, MID, HIGH])
@@ -93,14 +124,15 @@ def test_confirmed_both_orientations(env, fw, low, high, auto_ch9, man_ch9):
     tick(env, fw, ch9=MID)
     assert env.lines()[-1] != "MODE AUTO" and fw.current_mode == "IDLE"
     # MANUAL: CH2 forward -> motors move
-    tick(env, fw, ch9=man_ch9, ch2=1800)
+    tick(env, fw, 10, ch9=man_ch9, ch2=1800)
     assert fw.current_mode == "MANUAL" and env.max_duty_seen(fw) > 0
     # AUTO: no command yet -> stopped; fresh command -> moves
     tick(env, fw, ch9=auto_ch9)
-    assert fw.current_mode == "AUTO" and env.duties(fw) == [(0, 0)] * 4
+    assert fw.current_mode == "AUTO" and env.duties(fw) == [0] * 4
     env.send_line("motor 1000 -1000 0 500")
-    tick(env, fw, ch9=auto_ch9)
-    assert env.duties(fw) == [(65535, 0), (0, 65535), (0, 0), (32767, 0)]
+    tick(env, fw, 10, ch9=auto_ch9)
+    d = env.duties(fw)
+    assert d[0] > 0 > d[1] and d[2] == 0 and d[3] > 0
     # MOTOR in MANUAL/IDLE never moves
     tick(env, fw, ch9=MID)
     env.reset_max_duty(fw)
@@ -113,22 +145,22 @@ def test_auto_timeout_500ms(env, fw):
     confirm(fw)
     tick(env, fw, ch9=HIGH)
     env.send_line("MOTOR 300 300 300 300")
-    tick(env, fw, ch9=HIGH)
-    assert env.duties(fw)[0][0] > 0
-    for _ in range(90):               # keep RC alive, advance 450 ms
+    tick(env, fw, 10, ch9=HIGH)
+    assert env.duties(fw)[0] > 0
+    for _ in range(80):               # keep RC alive, advance 450 ms in total
         tick(env, fw, ch9=HIGH)
-    assert env.duties(fw)[0][0] > 0
+    assert env.duties(fw)[0] > 0
     for _ in range(30):               # past 500 ms since command
         tick(env, fw, ch9=HIGH)
-    assert env.duties(fw) == [(0, 0)] * 4
+    assert env.duties(fw) == [0] * 4
 
 
 def test_rc_timeout_failsafe(env, fw):
     confirm(fw)
-    tick(env, fw, ch9=LOW, ch2=1900)
+    tick(env, fw, 10, ch9=LOW, ch2=1900)
     assert env.max_duty_seen(fw) > 0
     env.run_ms(fw, 600)               # no iBUS frames
-    assert fw.current_mode == "FAILSAFE" and env.duties(fw) == [(0, 0)] * 4
+    assert fw.current_mode == "FAILSAFE" and env.duties(fw) == [0] * 4
     assert "MODE FAILSAFE" in env.lines()
 
 
@@ -136,18 +168,18 @@ def test_mode_change_zeroes_and_no_stale_command(env, fw):
     confirm(fw)
     tick(env, fw, ch9=HIGH)
     env.send_line("MOTOR 500 500 500 500")
-    tick(env, fw, ch9=HIGH)
-    assert env.duties(fw)[0][0] > 0
+    tick(env, fw, 10, ch9=HIGH)
+    assert env.duties(fw)[0] > 0
     tick(env, fw, ch9=LOW)            # to MANUAL, sticks neutral
-    assert env.duties(fw) == [(0, 0)] * 4
+    assert env.duties(fw) == [0] * 4
     tick(env, fw, ch9=HIGH)           # back to AUTO within 500 ms: old command must NOT re-apply
-    assert fw.auto_motor_command == [0, 0, 0, 0] and env.duties(fw) == [(0, 0)] * 4
+    assert fw.auto_motor_command == [0, 0, 0, 0] and env.duties(fw) == [0] * 4
     # RC loss and reconnect also starts from zero
     env.send_line("MOTOR 500 500 500 500")
     tick(env, fw, ch9=HIGH)
     env.run_ms(fw, 600)
     tick(env, fw, ch9=HIGH)
-    assert env.duties(fw) == [(0, 0)] * 4
+    assert env.duties(fw) == [0] * 4
 
 
 def test_bad_lines_ignored(env, fw):
@@ -190,19 +222,15 @@ def test_motor_clamped(env, fw):
 def test_stop_command(env, fw):
     confirm(fw)
     tick(env, fw, ch9=HIGH)
-    env.send_line("MOTOR 500 500 500 500"); tick(env, fw, ch9=HIGH)
+    env.send_line("MOTOR 500 500 500 500"); tick(env, fw, 10, ch9=HIGH)
+    assert env.duties(fw)[0] > 0
     env.send_line("STOP"); tick(env, fw, ch9=HIGH)
-    assert env.duties(fw) == [(0, 0)] * 4
+    assert env.duties(fw) == [0] * 4
 
 
-def test_enc_query_order_and_irq_mapping(env, fw):
-    # pin ids: FL A12 B13, FR A10 B11, RL A17 B16, RR A14 B15
-    assert [(a.id, b.id) for a, b in zip(fw.encoder_a, fw.encoder_b)] == [(12, 13), (10, 11), (17, 16), (14, 15)]
-    assert [a.handler is not None for a in fw.encoder_a] == [True] * 4
-    env.pulse_encoder(fw, 0, 1, 5)    # FL +5
-    env.pulse_encoder(fw, 1, 0, 3)    # FR -3
-    env.pulse_encoder(fw, 2, 1, 7)    # RL +7
-    env.pulse_encoder(fw, 3, 0, 2)    # RR -2
+def test_enc_query_order_and_sign(env, fw):
+    for wheel, ticks in enumerate((5, -3, 7, -2)):
+        env.turn_wheel(wheel, ticks)
     env.send_line("ENC?")
     tick(env, fw)
     assert "ENC 5 -3 7 -2" in env.lines()
@@ -214,7 +242,7 @@ def test_enc_query_order_and_irq_mapping(env, fw):
 
 
 def test_periodic_enc_and_mode(env, fw):
-    env.pulse_encoder(fw, 2, 1, 4)
+    env.turn_wheel(2, 4)
     env.run_ms(fw, 1000)
     # ENC cadence 50 ms (+- loop quantum), MODE 200 ms, RC lines present
     enc = [l for l in env.lines() if l.startswith("ENC ")]
@@ -251,7 +279,7 @@ def test_ibus_buffer_bounded(env, fw):
 def test_exception_in_loop_stops_motors(env, fw):
     confirm(fw)
     fw.init_hardware()
-    tick(env, fw, ch9=LOW, ch2=1900)
+    tick(env, fw, 10, ch9=LOW, ch2=1900)
     assert env.max_duty_seen(fw) > 0
     boom = RuntimeError("boom")
     def bad():
@@ -260,7 +288,7 @@ def test_exception_in_loop_stops_motors(env, fw):
     fw.init_hardware = lambda: None       # keep motors/state for main()
     with pytest.raises(RuntimeError):
         fw.main(max_iterations=5)
-    assert env.duties(fw) == [(0, 0)] * 4
+    assert env.duties(fw) == [0] * 4
     assert any(l.startswith("FAULT") for l in env.lines())
 
 

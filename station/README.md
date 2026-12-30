@@ -10,7 +10,7 @@
 
 ครั้งแรก: `python -m pip install -r station/requirements.txt`
 
-จากนั้นดับเบิลคลิก `start.bat` แล้วใส่ `poom.local` หรือ IP ของ Pi กับรหัสจับคู่ ในหน้าเชื่อมต่อ (ตั้งค่าเครือข่ายอยู่ใน Dashboard)
+จากนั้นดับเบิลคลิก `start.bat` แล้วใส่ `poom.local` หรือ IP ของ Pi กับรหัสจับคู่ ในหน้า 01 CONNECTION แล้วใช้แถบด้านบนสลับหน้า: MONITOR (กล้อง, LiDAR, โหมดตามคน), MAPPING, NAVIGATION (ดูแผนที่และลองวางเป้าหมาย ยังไม่สั่งหุ่น), DIAGNOSTICS, NETWORK, SETTINGS
 
 ## ตรวจจับคนบนคอม
 
@@ -21,7 +21,7 @@
     . scripts/amr_env.sh && read -rsp 'Pairing code: ' AMR_TOKEN && export AMR_TOKEN
     ros2 run greenhouse_vision person_detector --ros-args --params-file src/greenhouse_vision/config/person_detector.yaml
 
-ในโปรแกรมกด **ตรวจจับคนบนคอม** ถ้าผลจากคอมช้ากว่า 0.25 วินาทีหรือหลุด Pi จะตรวจจับเอง
+ในโปรแกรมกด **เริ่มตรวจจับบนคอม** ถ้าผลจากคอมช้ากว่า 0.25 วินาทีหรือหลุด Pi จะตรวจจับเอง
 
 ## ข้อจำกัด
 
@@ -41,3 +41,19 @@
 อัปเดตบริการบน Pi ที่ติดตั้งไว้แล้ว:
 
     sudo install -m 644 station/pi_agent.py /opt/amr_agent.py && sudo systemctl restart amr-agent
+
+## ล็อกคนตาม
+
+กด **ล็อกคนใหม่** แล้วมีเวลา 5 วินาทีให้เดินไปประจำตำแหน่ง (หุ่นไม่ตามใครระหว่างรอ) ระยะที่ดีคือยืนให้กล้องเห็นตัวส่วนใหญ่ ประมาณ 1.5-2 ม.
+
+## แผนที่ (SLAM)
+
+หน้า **03 MAPPING** กด **เริ่มแผนที่ (ถือเดิน)** ถือ LiDAR เดินช้าๆ หมุนนุ่มๆ ให้ตัวคนอยู่ใกล้ LiDAR ไม่เกิน 0.6 ม. (ระยะใกล้กว่านั้นถูกตัดทิ้ง) ตั้งชื่อแล้วกด **บันทึกแผนที่** ได้ไฟล์ `.pgm` + `.yaml` (รูปแบบ map_server) ใน `station/maps/` เปิดดูย้อนหลังได้จากรายการในหน้าเดียวกัน กด **หยุดทำแผนที่** หลังบันทึก (ปิดกล้องและ LiDAR ด้วย)
+
+โหมดถือเดินไม่มี odometry ใช้ลองระบบเท่านั้น บนหุ่นจริง (มอเตอร์เปิด, ใช้ encoder) รันบน Pi:
+
+    ros2 launch greenhouse_vision greenhouse_amr.launch.py mapping:=true lidar_x:=... lidar_y:=...
+
+## สถานะข้อมูล
+
+LIVE = ปัจจุบัน, STALE = เก่าเกินเกณฑ์ (กล้อง/LiDAR 1.5 วินาที, บริการบนหุ่น 12 วินาที, แผนที่ 6 วินาที), OFFLINE = ขาดหาย, ERROR = ระบบนั้นแจ้งผิดพลาด, UNAVAILABLE = ไม่มีแหล่งข้อมูล ค่าที่เก่าจะถูกลบออกจากจอ ความเร็วที่แสดงคือ**คำสั่ง** ไม่ใช่ค่าที่วัดจาก encoder

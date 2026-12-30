@@ -95,3 +95,6 @@ secrets/
 
 # Internal environment record (machine/account details); keep out of the public repo
 /docs/PHASE0_REPORT.md
+
+# maps saved by the station app
+station/maps/

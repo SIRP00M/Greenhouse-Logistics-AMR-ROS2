@@ -22,6 +22,7 @@ IDLE_S = 30  # the app pings every 5 s; silent this long means it was closed, cr
 # Fixed command, nothing from the request: motors and odometry stay off.
 SENSORS = ('. "$1/scripts/amr_env.sh" && exec ros2 launch greenhouse_vision greenhouse_amr.launch.py '
            'start_motor:=false odometry:=false')
+MAPPING = ' mapping:=true handheld:=true'  # map with the LiDAR carried by hand, motors stay off
 
 
 def run(*cmd):
@@ -115,10 +116,22 @@ def sensors_running():
     return sensors is not None and sensors.poll() is None
 
 
-def set_sensors(on):
-    """Start or stop camera + LiDAR + detection. Raises RuntimeError when the robot is already in use."""
+def stop_sensors():
+    os.killpg(sensors.pid, signal.SIGINT)
+    try:
+        sensors.wait(12)
+    except subprocess.TimeoutExpired:
+        os.killpg(sensors.pid, signal.SIGKILL)
+
+
+def set_sensors(on, mapping=False):
+    """Start or stop camera + LiDAR + detection. Raises RuntimeError when the robot is already in use.
+    mapping restarts them with SLAM, so the map begins empty."""
     global sensors
     with sensors_lock:
+        if on and mapping and sensors_running():
+            stop_sensors()
+            sensors = None
         if on and not sensors_running():
             # A motor bridge started by hand would obey the follower's commands, so refuse next to it.
             if robot_running() or run("pgrep", "-f", "[g]reenhouse_amr.launch|[s]erial_bridge")[0] == 0:
@@ -128,14 +141,10 @@ def set_sensors(on):
                 raise RuntimeError("project folder not found on the robot: " + repo)
             with open(os.path.expanduser("~/amr_sensors.log"), "wb") as log:
                 sensors = subprocess.Popen(
-                    ["bash", "-c", SENSORS, "bash", repo], stdout=log, stderr=subprocess.STDOUT,
+                    ["bash", "-c", SENSORS + (MAPPING if mapping else ""), "bash", repo], stdout=log, stderr=subprocess.STDOUT,
                     env=dict(os.environ, ROS_LOCALHOST_ONLY="1"), start_new_session=True)
         elif not on and sensors_running():
-            os.killpg(sensors.pid, signal.SIGINT)
-            try:
-                sensors.wait(12)
-            except subprocess.TimeoutExpired:
-                os.killpg(sensors.pid, signal.SIGKILL)
+            stop_sensors()
     return {"sensors": sensors_running()}
 
 
@@ -187,11 +196,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1000)) or "{}")
             if self.path == "/api/sensors":
-                on = body.get("on")
-                if not isinstance(on, bool):
-                    raise ValueError("on must be true or false")
+                on, mapping = body.get("on"), body.get("mapping", False)
+                if not isinstance(on, bool) or not isinstance(mapping, bool):
+                    raise ValueError("on and mapping must be true or false")
                 try:
-                    return self.reply(200, set_sensors(on))
+                    return self.reply(200, set_sensors(on, mapping))
                 except (RuntimeError, OSError) as e:
                     return self.reply(409, {"error": str(e)})
             if self.path == "/api/wifi":

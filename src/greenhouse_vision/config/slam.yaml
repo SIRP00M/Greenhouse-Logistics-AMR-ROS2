@@ -1,0 +1,23 @@
+# slam_toolbox on the robot (wheel odometry from mecanum_odometry). Values from the 2026-12-27 load test.
+slam_toolbox:
+  ros__parameters:
+    mode: mapping
+    solver_plugin: solver_plugins::CeresSolver
+    odom_frame: odom
+    map_frame: map
+    base_frame: base_link
+    scan_topic: /scan
+    resolution: 0.05
+    min_laser_range: 0.2          # closer returns are the robot's own frame
+    max_laser_range: 12.0
+    throttle_scans: 1
+    minimum_time_interval: 0.2
+    minimum_travel_distance: 0.2
+    minimum_travel_heading: 0.2
+    map_update_interval: 2.0
+    transform_publish_period: 0.05
+    transform_timeout: 0.2
+    tf_buffer_duration: 30.0
+    stack_size_to_use: 40000000
+    # Plant rows look alike: loop closing shifted the simulated map by a whole row (docs/evidence/pi5_slam_nav2).
+    do_loop_closing: false

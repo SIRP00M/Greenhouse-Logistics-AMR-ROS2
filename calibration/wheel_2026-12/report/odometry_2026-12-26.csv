@@ -1,0 +1,53 @@
+﻿row,move,target,control,status,x_cm,y_cm,yaw_deg,odom,real,error,gyro_yaw_deg,group,note
+1,f,1,closed,ok,103.28,-0.18,-0.16,103.28,,,,,
+2,f,1,closed,ok,103.40,-0.27,-0.27,103.40,,,,,
+3,f,1,closed,ok,103.43,-0.29,-0.29,103.43,,,,,
+4,f,1,closed,ok,103.38,-0.43,-0.42,103.38,,,,,
+5,f,1,closed,ok,103.37,-0.23,-0.22,103.37,,,,,
+6,f,1,closed,ok,103.37,-0.25,-0.24,103.37,,,,,
+7,f,1,closed,ok,103.35,-0.28,-0.28,103.35,102.75,0.60,,f_before_swap,"tape, before front wheels were swapped"
+8,f,1,closed,ok,103.32,-0.34,-0.30,103.32,102.05,1.27,,f_before_swap,"tape, before front wheels were swapped"
+9,f,1,closed,ok,103.39,-0.20,-0.17,103.39,101.95,1.44,,f_before_swap,"tape, before front wheels were swapped"
+10,f,3,closed,ok,308.66,-0.66,-0.25,308.66,306.75,1.91,,f_before_swap,"tape, before front wheels were swapped"
+11,f,3,closed,stopped,283.66,-0.69,-0.27,283.66,,,,,
+12,f,3,closed,ok,308.65,-0.42,-0.14,308.65,306.75,1.90,,f_before_swap,"tape, before front wheels were swapped"
+13,f,3,closed,ok,308.85,-1.01,-0.34,308.85,306.75,2.10,,f_before_swap,"tape, before front wheels were swapped"
+14,f,3,closed,ok,302.45,-0.30,-0.11,302.45,300,2.45,,f_before_swap,"tape, before front wheels were swapped"
+15,f,3,closed,ok,302.48,-0.62,-0.23,302.48,301.4,1.08,,f_before_swap,"tape, before front wheels were swapped"
+16,f,3,closed,ok,302.39,-0.53,-0.17,302.39,300,2.39,,f_before_swap,"tape, before front wheels were swapped"
+17,cw,360,closed,stopped,-0.03,-0.22,-117.60,117.60,,,,excluded,stopped; row 17 slid left because the front wheels were swapped
+18,cw,360,closed,stopped,-0.13,-0.24,-124.26,124.26,,,,excluded,stopped; row 17 slid left because the front wheels were swapped
+19,cw,360,closed,ok,-0.12,-0.13,-350.63,350.63,,,,,
+20,ccw,360,closed,ok,-0.00,-0.00,350.71,350.71,,,,,
+21,cw,360,closed,ok,0.00,0.00,-350.53,350.53,,,,,
+22,ccw,360,closed,ok,0.00,-0.00,350.61,350.61,,,,,
+23,cw,360,closed,ok,-0.00,-0.00,-350.65,350.65,,,,,
+24,cw,360,closed,ok,-0.00,-0.00,-350.83,350.83,350.09,0.74,,turn_fit,phone gyro; TRACK was fitted to these rows
+25,cw,360,closed,ok,-0.00,0.00,-350.90,350.90,350.51,0.39,,turn_fit,phone gyro; TRACK was fitted to these rows
+26,cw,360,closed,ok,-0.00,0.00,-350.75,350.75,,,,,
+27,ccw,360,open,ok,0.29,0.32,350.99,350.99,,,,,
+28,cw,360,open,ok,-0.33,-0.29,-350.85,350.85,350.87,-0.02,,turn_open30,"phone gyro, open loop"
+29,ccw,360,closed,ok,-0.00,0.00,350.79,350.79,351.2,-0.41,,turn_fit,phone gyro; TRACK was fitted to these rows
+30,ccw,360,closed,ok,-0.00,0.00,350.80,350.80,351.53,-0.73,,turn_fit,phone gyro; TRACK was fitted to these rows
+31,ccw,360,closed,stopped,-0.01,-0.01,0.23,0.23,,,,,
+32,ccw,360,closed,ok,0.00,0.00,350.73,350.73,351.17,-0.44,,turn_fit,phone gyro; TRACK was fitted to these rows
+33,cw,360,closed,ok,0.00,0.00,-360.85,360.85,360.99,-0.14,,turn_check,phone gyro; not used to fit TRACK
+34,cw,360,closed,ok,0.00,0.00,-360.68,360.68,360.26,0.42,,turn_check,phone gyro; not used to fit TRACK
+35,cw,360,closed,ok,0.00,0.00,-360.93,360.93,360.2,0.73,,turn_check,phone gyro; not used to fit TRACK
+36,ccw,360,closed,ok,-0.00,-0.00,360.62,360.62,360.14,0.48,,turn_check,phone gyro; not used to fit TRACK
+37,ccw,360,closed,ok,-0.00,-0.00,360.78,360.78,360.49,0.29,,turn_check,phone gyro; not used to fit TRACK
+38,ccw,360,closed,ok,0.00,-0.00,360.86,360.86,360.74,0.12,,turn_check,phone gyro; not used to fit TRACK
+39,f,3,closed,ok,302.49,-0.80,-0.29,302.49,302.5,-0.01,-0.56,f_after_rough,"operator said 2-3 cm over, not read precisely; WHEEL_DIAMETER came from this"
+40,f,3,closed,ok,302.52,-0.62,-0.21,302.52,,,,,
+41,f,3,closed,ok,300.68,-0.76,-0.26,300.68,,,,no_number,"operator said exact, no number recorded"
+42,r,1,closed,ok,0.29,-92.77,0.12,92.77,92,0.77,1.36,strafe_fit,tape; STRAFE_SCALE was fitted to these rows
+43,r,1,closed,ok,0.24,-92.60,0.10,92.60,93,-0.40,1.38,strafe_fit,tape; STRAFE_SCALE was fitted to these rows
+44,r,1,closed,ok,0.08,-92.70,-0.05,92.70,93,-0.30,0.99,strafe_fit,tape; STRAFE_SCALE was fitted to these rows
+45,l,1,closed,ok,0.17,89.87,-0.27,89.87,90,-0.13,-1.20,strafe_fit,tape; STRAFE_SCALE was fitted to these rows
+46,l,1,closed,ok,0.22,89.76,-0.13,89.76,90,-0.24,-1.05,strafe_fit,tape; STRAFE_SCALE was fitted to these rows
+47,l,1,closed,ok,0.23,89.82,-0.39,89.82,89.5,0.32,-1.09,strafe_fit,tape; STRAFE_SCALE was fitted to these rows
+48,r,1,closed,stopped,0.14,-17.19,0.07,17.19,,,,,
+49,r,1,closed,ok,0.24,-92.70,0.09,92.70,,,,,
+50,l,1,closed,ok,0.16,100.36,-0.26,100.36,,,,no_number,"operator said exact, no number recorded"
+51,l,1,closed,stopped,0.08,21.52,-0.36,21.52,,,,,
+52,r,1,closed,ok,0.33,-100.45,0.08,100.45,,,,no_number,"operator said exact, no number recorded"

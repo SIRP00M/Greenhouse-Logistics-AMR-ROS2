@@ -1,0 +1,34 @@
+row,real,gyro_yaw_deg,group,note
+7,102.75,,f_before_swap,"tape, before front wheels were swapped"
+8,102.05,,f_before_swap,"tape, before front wheels were swapped"
+9,101.95,,f_before_swap,"tape, before front wheels were swapped"
+10,306.75,,f_before_swap,"tape, before front wheels were swapped"
+12,306.75,,f_before_swap,"tape, before front wheels were swapped"
+13,306.75,,f_before_swap,"tape, before front wheels were swapped"
+14,300,,f_before_swap,"tape, before front wheels were swapped"
+15,301.4,,f_before_swap,"tape, before front wheels were swapped"
+16,300,,f_before_swap,"tape, before front wheels were swapped"
+17,,,excluded,stopped; row 17 slid left because the front wheels were swapped
+18,,,excluded,stopped; row 17 slid left because the front wheels were swapped
+24,350.09,,turn_fit,phone gyro; TRACK was fitted to these rows
+25,350.51,,turn_fit,phone gyro; TRACK was fitted to these rows
+28,350.87,,turn_open30,"phone gyro, open loop"
+29,351.2,,turn_fit,phone gyro; TRACK was fitted to these rows
+30,351.53,,turn_fit,phone gyro; TRACK was fitted to these rows
+32,351.17,,turn_fit,phone gyro; TRACK was fitted to these rows
+33,360.99,,turn_check,phone gyro; not used to fit TRACK
+34,360.26,,turn_check,phone gyro; not used to fit TRACK
+35,360.2,,turn_check,phone gyro; not used to fit TRACK
+36,360.14,,turn_check,phone gyro; not used to fit TRACK
+37,360.49,,turn_check,phone gyro; not used to fit TRACK
+38,360.74,,turn_check,phone gyro; not used to fit TRACK
+39,302.5,-0.56,f_after_rough,"operator said 2-3 cm over, not read precisely; WHEEL_DIAMETER came from this"
+41,,,no_number,"operator said exact, no number recorded"
+42,92,1.36,strafe_fit,tape; STRAFE_SCALE was fitted to these rows
+43,93,1.38,strafe_fit,tape; STRAFE_SCALE was fitted to these rows
+44,93,0.99,strafe_fit,tape; STRAFE_SCALE was fitted to these rows
+45,90,-1.20,strafe_fit,tape; STRAFE_SCALE was fitted to these rows
+46,90,-1.05,strafe_fit,tape; STRAFE_SCALE was fitted to these rows
+47,89.5,-1.09,strafe_fit,tape; STRAFE_SCALE was fitted to these rows
+50,,,no_number,"operator said exact, no number recorded"
+52,,,no_number,"operator said exact, no number recorded"

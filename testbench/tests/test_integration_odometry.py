@@ -62,7 +62,7 @@ def test_encoder_counter_jump_does_not_teleport_pose():
     move, a fresh /odom must follow, and the node must log it), then valid ticks again (it recovered, not stuck).
     """
     from std_msgs.msg import Int64MultiArray
-    STEP, N = 100, 20                                         # 100 ticks/msg is far below max_delta_ticks (1000)
+    STEP, N = 400, 20                                         # 400 ticks/msg is far below max_delta_ticks (4000)
     JUMP = 200_000_000
     b = Bench(); b.record(Odometry, "/odom"); ticks = b.pub(Int64MultiArray, "/wheel_encoder_ticks")
     p = None

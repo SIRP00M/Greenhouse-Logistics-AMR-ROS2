@@ -1,0 +1,13 @@
+shape,direction,control,final_x_cm,final_y_cm,heading_error_deg,time_s,trial,date,data_class,sw_version,notes,status,setting,tick_fl,tick_fr,tick_rl,tick_rr
+traditional,cw,closed,7,3,+3,63.641,1,2026-12-27,field,pico-s3,3,ok,2.0,151619,150753,151692,151445
+traditional,cw,closed,0,1,0,63.670,2,2026-12-27,field,pico-s3,good,ok,2.0,151449,150933,151618,151486
+traditional,cw,closed,3,5,2,63.659,3,2026-12-27,field,pico-s3,,ok,2.0,151528,150955,151577,151430
+traditional,ccw,closed,0,0,0,63.708,1,2026-12-27,field,pico-s3,,ok,2.0,151309,151078,151427,151395
+traditional,ccw,closed,0,,0,63.705,2,2026-12-27,field,pico-s3,,ok,2.0,151504,151107,151440,151590
+traditional,ccw,closed,1,2,1,63.703,3,2026-12-27,field,pico-s3,,ok,2.0,151489,151132,151157,151368
+holonomic,cw,closed,0,0,0,42.184,1,2026-12-27,field,pico-s3,,ok,2.0,100011,99767,99894,100082
+holonomic,cw,closed,1,0,0,42.200,2,2026-12-27,field,pico-s3,,ok,2.0,100002,99823,99997,100064
+holonomic,cw,closed,0,0.5,0,42.195,3,2026-12-27,field,pico-s3,,ok,2.0,99945,99870,99929,99983
+holonomic,ccw,closed,0,-13,0,42.198,1,2026-12-27,field,pico-s3,too much left like stop too early,ok,2.0,99858,99815,99914,100039
+holonomic,ccw,closed,0,6,0,42.214,2,2026-12-27,field,pico-s3,,ok,2.0,99922,99858,99879,100055
+holonomic,ccw,closed,0,4,0,42.192,3,2026-12-27,field,pico-s3,,ok,2.0,99860,99916,99849,99953

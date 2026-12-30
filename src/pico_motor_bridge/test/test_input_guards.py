@@ -18,15 +18,18 @@ def test_non_finite_cmd_vel_stops(bad, part, axis):
     bridge.max_command = 1000
     bridge.max_linear_x = bridge.max_linear_y = 0.5
     bridge.max_angular_z = 1.5
+    bridge.wheel_radius, bridge.track_width, bridge.wheel_base = 0.0498, 0.2855, 0.465
+    bridge.strafe_scale_left = bridge.strafe_scale_right = 1.0
+    bridge.max_wheel_rad_s = 4.5
     bridge.get_logger = lambda: SimpleNamespace(error=lambda *args, **kwargs: None)
 
     good = Twist()
-    good.linear.x = 0.25
+    good.linear.x = 0.1
     bridge.cmd_callback(good)
-    assert bridge.calculate_motor_commands() == [500] * 4
+    assert bridge.calculate_motor_commands() == [446] * 4
 
     msg = Twist()
-    msg.linear.x = 0.25
+    msg.linear.x = 0.1
     setattr(getattr(msg, part), axis, bad)
     bridge.cmd_callback(msg)
     assert bridge.calculate_motor_commands() == [0] * 4

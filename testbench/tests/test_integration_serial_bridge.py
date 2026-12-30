@@ -43,12 +43,12 @@ def test_handshake_mode_and_encoder_stream(rig):
 
 
 @pytest.mark.parametrize("tw,expected", [
-    (twist(x=0.25), [500, 500, 500, 500]),
-    (twist(y=0.25), [-500, 500, 500, -500]),
-    (twist(z=0.75), [-500, 500, -500, 500]),
-    (twist(x=0.5, y=0.5), [0, 1000, 1000, 0]),
-    (twist(x=5.0), [1000, 1000, 1000, 1000]),                 # clamped to max_linear_x
-    (twist(x=0.5, y=0.5, z=1.5), [-333, 1000, 333, 333]),     # normalised by peak > 1
+    (twist(x=0.1), [446, 446, 446, 446]),
+    (twist(y=0.1), [-500, 500, 500, -500]),                              # strafe scale: wheels turn further
+    (twist(z=0.25), [-419, 419, -419, 419]),
+    (twist(x=0.1, y=0.1), [-53, 946, 946, -53]),
+    (twist(x=5.0), [1000, 1000, 1000, 1000]),                 # too fast for the wheels
+    (twist(x=0.5, y=0.5, z=1.5), [-384, 1000, 306, 310]),     # one direction kept while scaled
 ])
 def test_valid_motor_commands(rig, tw, expected):
     mock, b, cmd, bridge = rig

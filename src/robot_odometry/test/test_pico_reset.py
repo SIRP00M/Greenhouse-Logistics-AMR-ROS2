@@ -14,13 +14,13 @@ def test_pico_reset_keeps_pose():
         def send(ticks):
             node.encoder_callback(SimpleNamespace(data=[ticks] * 4))
 
-        for ticks in range(0, 4501, 100):
+        for ticks in range(0, 18901, 450):
             send(ticks)
         before = node.x
-        assert before == pytest.approx(0.798, abs=0.01)
+        assert before == pytest.approx(0.800, abs=0.01)
         send(0)
         assert node.x == before
-        send(100)
+        send(450)
         assert node.x > before
     finally:
         node.destroy_node()

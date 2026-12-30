@@ -43,3 +43,18 @@ Which candidate (if any) was flashed; motor polarity per wheel; encoder count si
 
 ## Tests
 `testbench/tests/test_firmware_static.py`, `test_firmware_sim.py` (32 tests, all pass): pins, wheel order, PWM 0 at init, unconfirmed gate, both confirmed orientations, timeouts, stale command, malformed/overlong lines, ENC mapping, iBUS checksum, loop exception, WDT feed.
+
+## 2026-12-31: closed-loop wheel control merged in (NOT flashed)
+The calibration code that ran on the robot (`calibration/wheel_2026-12/pico/`) is now part of the canonical firmware.
+Upload three files: `main_manual_auto.py` (as `main.py`), `wheels.py`, `robot_values.py`.
+
+| Item | Before | Now |
+|---|---|---|
+| Encoders | 1x, IRQ on A | 4x in PIO, 7392 ticks/rev, forward positive |
+| Motors | open-loop PWM duty, `MOTOR_DIR` all +1 | PIO PWM (expires after 80 ms), measured `MOTOR_DIR`/`ENCODER_DIR` `[1,-1,1,-1]` |
+| `MOTOR` / full RC stick 1000 | 100 % duty | 4.5 rad/s per wheel (about 0.22 m/s), feedforward + PI, ramp 8 rad/s^2 |
+| Stalled wheel | not detected | stops all, prints `FAULT STALL ...`, waits for a zero command |
+
+Unchanged: protocol lines, RC mapping, CH9 confirmation gate (still unconfirmed), timeouts.
+The host must run the matching `serial_bridge` / `mecanum_odometry` defaults (same change).
+Verified only in simulation (shim + clock-level PIO emulator). The merged file has never run on a Pico.

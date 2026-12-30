@@ -23,7 +23,7 @@ class EncoderVelocity(Node):
 
         self.declare_parameter(
             'ticks_per_revolution',
-            1800.0
+            7392.0
         )
 
         self.ticks_per_rev = (
@@ -33,7 +33,7 @@ class EncoderVelocity(Node):
         )
 
         # Same guard as mecanum_odometry (0 = disabled): a bigger jump is a Pico reset, not motion.
-        self.declare_parameter('max_delta_ticks', 1000)
+        self.declare_parameter('max_delta_ticks', 4000)
         self.max_delta_ticks = int(self.get_parameter('max_delta_ticks').value)
 
         # ====================================================

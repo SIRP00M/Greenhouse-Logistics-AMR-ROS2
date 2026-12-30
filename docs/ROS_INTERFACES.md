@@ -106,7 +106,7 @@ Contract notes (verified by testbench integration tests, SIMULATED evidence):
   sub PersonDetection '/person_detection'
   pub Twist '/cmd_vel'
 ## pico_motor_bridge/pico_motor_bridge/encoder_velocity.py
-  par 'ticks_per_revolution' 1800.0
+  par 'ticks_per_revolution' 7392.0
   sub Int64MultiArray '/wheel_encoder_ticks'
   pub Float32MultiArray '/wheel_rpm'
   pub Float32MultiArray '/wheel_rad_s'
@@ -116,6 +116,9 @@ Contract notes (verified by testbench integration tests, SIMULATED evidence):
   par 'max_command' 1000
   par 'max_linear_x' 0.5
   par 'max_linear_y' 0.5
+  par 'wheel_radius' 0.0498, 'track_width' 0.2855, 'wheel_base' 0.465
+  par 'strafe_scale_left' 0.893, 'strafe_scale_right' 0.922
+  par 'max_wheel_rad_s' 4.5
   par 'max_angular_z' 1.5
   par 'cmd_timeout' 0.5
   par 'send_rate' 20.0
@@ -124,10 +127,10 @@ Contract notes (verified by testbench integration tests, SIMULATED evidence):
   pub String '/control_mode'
   pub Int16MultiArray '/rc_channels'
 ## robot_odometry/robot_odometry/mecanum_odometry_node.py
-  par 'ticks_per_rev' 1800.0
-  par 'wheel_radius' 0.0508
-  par 'track_width' 0.3
-  par 'wheel_base' 0.46
+  par 'ticks_per_rev' 7392.0
+  par 'wheel_radius' 0.0498
+  par 'track_width' 0.2855
+  par 'wheel_base' 0.465
   par 'fl_dir' 1
   par 'fr_dir' 1
   par 'rl_dir' 1

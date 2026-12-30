@@ -1,5 +1,8 @@
 """Keep following the same person: continuity of the box while visible, torso colour after it was lost.
 
+The shirt looks different near and far, so several views of the target are remembered, each learned while the
+box was clearly still the same person.
+
 shortcut: colour cannot tell apart people in the same uniform once the target has been out of view; a
 re-identification model is the next step if that matters.
 """
@@ -12,7 +15,12 @@ LOCK_MIN_CONF = 0.5
 CONTINUOUS_S = 1.0   # seen this recently: follow the box; longer ago: colour alone must convince
 NEAR_IOU = 0.2
 NEAR_SIMILARITY = 0.4
-LOST_SIMILARITY = 0.7
+LOST_SIMILARITY = 0.65
+STEADY_IOU = 0.5           # box barely moved and nobody else is near: the same person even if the colour shifted
+STEADY_SIMILARITY = 0.2
+NEW_VIEW = 0.75            # less alike than this to every remembered view: remember this one too
+MAX_VIEWS = 8              # the view taken at lock time is always kept
+RELOCK_WAIT_S = 5.0        # after "lock a new person", time to walk into place
 
 
 def iou(a, b):
@@ -46,16 +54,21 @@ class TargetLock:
     def __init__(self):
         self.reset()
 
-    def reset(self):
-        """Forget the target; the next steady, closest person becomes the new one."""
-        self.colour = None
+    def reset(self, wait_until=0.0):
+        """Forget the target; after `wait_until` the next steady, closest person becomes the new one."""
+        self.wait_until = wait_until
+        self.views = []
         self.box = None
         self.seen = 0.0
         self.streak = 0
 
     @property
     def locked(self):
-        return self.colour is not None
+        return bool(self.views)
+
+    def waiting(self, now):
+        """Seconds left before a new person may be locked."""
+        return max(0.0, self.wait_until - now)
 
     def select(self, image, boxes, confidences, now):
         """Index of the target in `boxes`, or None (never someone else in its place)."""
@@ -66,6 +79,9 @@ class TargetLock:
         return self._follow(image, boxes, now) if self.locked else self._acquire(image, boxes, confidences, now)
 
     def _acquire(self, image, boxes, confidences, now):
+        if self.waiting(now):
+            self.streak = 0
+            return None
         sure = [i for i in range(len(boxes)) if confidences[i] >= LOCK_MIN_CONF]
         if not sure:
             self.streak = 0
@@ -76,7 +92,8 @@ class TargetLock:
         self.box = [float(v) for v in boxes[closest]]
         if self.streak < LOCK_FRAMES:
             return None
-        self.colour = torso_colour(image, self.box)
+        colour = torso_colour(image, self.box)
+        self.views = [] if colour is None else [colour]
         self.seen = now
         return closest if self.locked else None
 
@@ -84,17 +101,23 @@ class TargetLock:
         recent = now - self.seen < CONTINUOUS_S
         colours = [torso_colour(image, box) for box in boxes]
         scores = {}
+        overlaps = [iou(self.box, box) if recent else 0.0 for box in boxes]
         for i, box in enumerate(boxes):
-            alike = similarity(self.colour, colours[i])
-            overlap = iou(self.box, box) if recent else 0.0
-            if (recent and overlap >= NEAR_IOU and alike >= NEAR_SIMILARITY) or alike >= LOST_SIMILARITY:
+            alike = max(similarity(view, colours[i]) for view in self.views)
+            overlap = overlaps[i]
+            alone = all(other < 0.05 for j, other in enumerate(overlaps) if j != i)
+            if ((overlap >= NEAR_IOU and alike >= NEAR_SIMILARITY) or alike >= LOST_SIMILARITY
+                    or (overlap >= STEADY_IOU and alone and alike >= STEADY_SIMILARITY)):
                 scores[i] = alike + overlap
         if not scores:
             return None
         best = max(scores, key=scores.get)
+        continuous = overlaps[best] >= NEAR_IOU
         self.box = [float(v) for v in boxes[best]]
         self.seen = now
-        # Follow slow lighting changes, only while nobody else overlaps the target.
-        if all(i == best or iou(self.box, box) < 0.05 for i, box in enumerate(boxes)):
-            self.colour = 0.95 * self.colour + 0.05 * colours[best]
+        # Learn how the target looks now, only while it is clearly them: same place and nobody overlapping.
+        if (continuous and colours[best] is not None
+                and all(i == best or iou(self.box, box) < 0.05 for i, box in enumerate(boxes))
+                and max(similarity(view, colours[best]) for view in self.views) < NEW_VIEW):
+            self.views = self.views[:1] + self.views[1:][-(MAX_VIEWS - 2):] + [colours[best]]
         return best
