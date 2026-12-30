@@ -6,6 +6,7 @@ import time
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 import client
 import pi_agent
@@ -59,6 +60,9 @@ class StationTest(unittest.TestCase):
         except RuntimeError as e:
             return str(e)
 
+    def test_names_resolve_to_ipv4(self):
+        self.assertEqual(client.address("localhost"), "127.0.0.1")
+
     def test_wrong_code_runs_nothing(self):
         pi_agent.run = fake = Fake()
         self.assertEqual(self.call("/api/wifi", token="nope"), "รหัสจับคู่ไม่ถูกต้อง")
@@ -90,6 +94,45 @@ class StationTest(unittest.TestCase):
         self.assertEqual(pi_agent.last_switch["state"], "failed")
         self.assertIn(("nmcli", "connection", "delete", "id", "new"), fake.calls)
         self.assertEqual(fake.calls[-1], ("nmcli", "--wait", "30", "connection", "up", "home"))
+
+    def test_sensors_open_without_motors_and_close(self):
+        pi_agent.run = fake = Fake()
+        fake.connect_fails = False
+        process = mock.Mock(pid=42)
+        process.poll.return_value = None
+        fake_run = lambda *cmd: (1, "") if cmd[0] == "pgrep" else fake(*cmd)
+        pi_agent.run = fake_run
+        with mock.patch.object(pi_agent.subprocess, "Popen", return_value=process) as popen, \
+                mock.patch.object(pi_agent.os.path, "isfile", return_value=True), \
+                mock.patch.object(pi_agent.os, "killpg", create=True) as kill, \
+                mock.patch("builtins.open", mock.mock_open()):
+            self.assertEqual(self.call("/api/sensors", {"on": True}), {"sensors": True})
+            self.assertIn("start_motor:=false odometry:=false", popen.call_args[0][0][2])
+            self.assertEqual(self.call("/api/sensors", {"on": False}), {"sensors": True})  # poll is faked
+            kill.assert_called_once()
+            pi_agent.sensors = None
+            popen.reset_mock()
+            pi_agent.run = lambda *cmd: (0, "") if cmd[0] == "pgrep" else fake(*cmd)
+            self.assertIn("already running", self.call("/api/sensors", {"on": True}))
+            self.assertIn("true or false", self.call("/api/sensors", {"on": "yes"}))
+            popen.assert_not_called()
+
+    def test_sensors_stop_when_the_app_goes_silent(self):
+        pi_agent.run = Fake()
+        process = mock.Mock(pid=42)
+        process.poll.return_value = None
+        pi_agent.sensors = process
+        try:
+            with mock.patch.object(pi_agent.os, "killpg", create=True) as kill:
+                self.assertEqual(self.call("/api/ping"), {"sensors": True})
+                pi_agent.stop_if_abandoned()
+                kill.assert_not_called()
+                pi_agent.last_seen -= pi_agent.IDLE_S + 1
+                self.call("/api/ping", token="nope")  # a wrong code does not keep them open
+                pi_agent.stop_if_abandoned()
+                kill.assert_called_once()
+        finally:
+            pi_agent.sensors = None
 
     def test_pc_detection_reaches_the_robot(self):
         class Image:

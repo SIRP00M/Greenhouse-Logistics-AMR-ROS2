@@ -33,3 +33,11 @@
 ## ทดสอบ
 
     python -m unittest discover station
+
+## เช็คกล้องและ LiDAR จากโปรแกรม
+
+กด **เปิดกล้อง + LiDAR** แล้วรอราว 20 วินาที ปุ่มนี้ไม่เปิดมอเตอร์ และจะไม่ยอมเปิดถ้าโปรแกรมหุ่นรันอยู่แล้ว กด **ปิด** หรือปิดโปรแกรมก็ปิดให้ ถ้าคอมค้างหรือเน็ตหลุด Pi จะปิดเองใน 30 วินาที log บน Pi อยู่ที่ `~/amr_sensors.log`
+
+อัปเดตบริการบน Pi ที่ติดตั้งไว้แล้ว:
+
+    sudo install -m 644 station/pi_agent.py /opt/amr_agent.py && sudo systemctl restart amr-agent

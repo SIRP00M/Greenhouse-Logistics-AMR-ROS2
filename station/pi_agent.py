@@ -1,15 +1,27 @@
-"""Network setup service that runs on the Pi, independent of ROS. Standard library only."""
+"""Service on the Pi, independent of ROS: network setup, and opening camera + LiDAR (never the motors).
+
+Standard library only.
+"""
 import hmac
 import json
 import os
+import signal
 import subprocess
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 IFACE = "wlan0"
 HOTSPOT = "amr-hotspot"
 switch_lock = threading.Lock()
 last_switch = {"state": "idle", "message": ""}
+sensors_lock = threading.Lock()
+sensors = None  # the `ros2 launch` this service started
+last_seen = 0.0  # last request with the right pairing code
+IDLE_S = 30  # the app pings every 5 s; silent this long means it was closed, crashed or lost the network
+# Fixed command, nothing from the request: motors and odometry stay off.
+SENSORS = ('. "$1/scripts/amr_env.sh" && exec ros2 launch greenhouse_vision greenhouse_amr.launch.py '
+           'start_motor:=false odometry:=false')
 
 
 def run(*cmd):
@@ -38,7 +50,8 @@ def active_connection():
 
 def status():
     _, ip = run("nmcli", "-g", "IP4.ADDRESS", "device", "show", IFACE)
-    return {"connection": active_connection(), "address": ip.split("/")[0], "switch": dict(last_switch)}
+    return {"connection": active_connection(), "address": ip.split("/")[0], "switch": dict(last_switch),
+            "sensors": sensors_running()}
 
 
 def scan():
@@ -98,6 +111,45 @@ def robot_running():
     return run("systemctl", "is-active", "amr")[0] == 0
 
 
+def sensors_running():
+    return sensors is not None and sensors.poll() is None
+
+
+def set_sensors(on):
+    """Start or stop camera + LiDAR + detection. Raises RuntimeError when the robot is already in use."""
+    global sensors
+    with sensors_lock:
+        if on and not sensors_running():
+            # A motor bridge started by hand would obey the follower's commands, so refuse next to it.
+            if robot_running() or run("pgrep", "-f", "[g]reenhouse_amr.launch|[s]erial_bridge")[0] == 0:
+                raise RuntimeError("the robot software is already running; stop it first")
+            repo = os.environ.get("AMR_REPO") or os.path.expanduser("~/Greenhouse-Logistics-AMR-ROS2")
+            if not os.path.isfile(os.path.join(repo, "scripts/amr_env.sh")):
+                raise RuntimeError("project folder not found on the robot: " + repo)
+            with open(os.path.expanduser("~/amr_sensors.log"), "wb") as log:
+                sensors = subprocess.Popen(
+                    ["bash", "-c", SENSORS, "bash", repo], stdout=log, stderr=subprocess.STDOUT,
+                    env=dict(os.environ, ROS_LOCALHOST_ONLY="1"), start_new_session=True)
+        elif not on and sensors_running():
+            os.killpg(sensors.pid, signal.SIGINT)
+            try:
+                sensors.wait(12)
+            except subprocess.TimeoutExpired:
+                os.killpg(sensors.pid, signal.SIGKILL)
+    return {"sensors": sensors_running()}
+
+
+def stop_if_abandoned():
+    if sensors_running() and time.monotonic() - last_seen > IDLE_S:
+        set_sensors(False)
+
+
+def watchdog():
+    while True:
+        time.sleep(5)
+        stop_if_abandoned()
+
+
 class Handler(BaseHTTPRequestHandler):
     token = ""
 
@@ -110,7 +162,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def authorized(self):
+        global last_seen
         if hmac.compare_digest(self.headers.get("X-Token", "").encode(), self.token.encode()):
+            last_seen = time.monotonic()
             return True
         self.reply(401, {"error": "wrong pairing code"})
         return False
@@ -118,7 +172,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.authorized():
             return
-        handler = {"/api/status": status, "/api/wifi": scan}.get(self.path)
+        handler = {"/api/status": status, "/api/wifi": scan,
+                   "/api/ping": lambda: {"sensors": sensors_running()}}.get(self.path)
         if not handler:
             return self.reply(404, {"error": "not found"})
         try:
@@ -131,6 +186,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1000)) or "{}")
+            if self.path == "/api/sensors":
+                on = body.get("on")
+                if not isinstance(on, bool):
+                    raise ValueError("on must be true or false")
+                try:
+                    return self.reply(200, set_sensors(on))
+                except (RuntimeError, OSError) as e:
+                    return self.reply(409, {"error": str(e)})
             if self.path == "/api/wifi":
                 target, password = body.get("ssid"), body.get("password", "")
                 check_wifi(target, password)
@@ -154,6 +217,7 @@ def main():
     Handler.token = os.environ.get("AMR_TOKEN", "")
     if len(Handler.token) < 8:
         raise SystemExit("set AMR_TOKEN to a pairing code of at least 8 characters")
+    threading.Thread(target=watchdog, daemon=True).start()
     # shortcut: plain HTTP, so trust the Wi-Fi you join; add TLS before using an untrusted network.
     ThreadingHTTPServer(("0.0.0.0", 8765), Handler).serve_forever()
 

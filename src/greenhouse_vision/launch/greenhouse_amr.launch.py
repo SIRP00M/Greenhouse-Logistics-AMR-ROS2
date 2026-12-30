@@ -99,7 +99,8 @@ def generate_launch_description():
         output="screen",
         emulate_tty=True,
         parameters=[base_params, profile_params, detector_overrides,
-                    {"device": LaunchConfiguration("camera_device")}],
+                    {"device": LaunchConfiguration("camera_device"),
+                     "lidar_angle_offset_deg": LaunchConfiguration("lidar_angle_offset_deg")}],
         condition=IfCondition(LaunchConfiguration("detector")),
     )
 

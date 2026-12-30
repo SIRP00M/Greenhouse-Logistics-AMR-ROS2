@@ -1,10 +1,11 @@
 """AMR Station: the desktop program on the PC."""
+import math
 import sys
 import threading
 import time
 from collections import deque
 
-from PySide6.QtCore import QSettings, Qt, Signal
+from PySide6.QtCore import QPointF, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget)
@@ -34,6 +35,55 @@ def field(label, secret=False):
     return box, edit
 
 
+class Radar(QWidget):
+    """Top view of what the LiDAR sees: robot in the middle, front is up."""
+    RANGE_M = 4.0
+    AVOID_M = 0.8  # the follower starts avoiding here
+
+    def __init__(self):
+        super().__init__()
+        self.bins = []  # cm per bin, counter-clockwise from the front; 0 = nothing
+        self.setMinimumSize(360, 360)
+
+    def show_scan(self, bins):
+        self.bins = bins
+        self.update()
+
+    def points(self):
+        """(x, y) in pixels of every return within range."""
+        scale = (min(self.width(), self.height()) / 2 - 16) / self.RANGE_M
+        found = []
+        for i, cm in enumerate(self.bins):
+            if 0 < cm <= self.RANGE_M * 100:
+                angle = 2 * math.pi * i / len(self.bins)
+                radius = cm / 100 * scale
+                found.append((self.width() / 2 - radius * math.sin(angle),
+                              self.height() / 2 - radius * math.cos(angle), cm))
+        return found
+
+    def paintEvent(self, _):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        text = self.palette().windowText().color()
+        faint = QColor(text)
+        faint.setAlpha(70)
+        centre = QPointF(self.width() / 2, self.height() / 2)
+        scale = (min(self.width(), self.height()) / 2 - 16) / self.RANGE_M
+        for metres in range(1, int(self.RANGE_M) + 1):
+            painter.setPen(QPen(faint, 1))
+            painter.drawEllipse(centre, metres * scale, metres * scale)
+            painter.drawText(centre + QPointF(4, -metres * scale - 2), f"{metres} ม.")
+        painter.setPen(QPen(QColor("#ffb000"), 1, Qt.DashLine))
+        painter.drawEllipse(centre, self.AVOID_M * scale, self.AVOID_M * scale)
+        painter.setPen(Qt.NoPen)
+        for x, y, cm in self.points():
+            painter.setBrush(QColor("#ff5c5c") if cm <= self.AVOID_M * 100 else QColor("#3fb950"))
+            painter.drawEllipse(QPointF(x, y), 3, 3)
+        painter.setBrush(text)
+        painter.drawPolygon([centre + QPointF(0, -12), centre + QPointF(8, 8), centre + QPointF(-8, 8)])
+        painter.end()
+
+
 class Station(QWidget):
     finished = Signal(object, object, object)  # (on_success, result, error) from the worker thread
     frame = Signal(object, object, float, object)  # (jpeg, boxes, infer_ms, follow) from the detection thread
@@ -45,10 +95,14 @@ class Station(QWidget):
         self.settings = QSettings("AMR", "Station")
         self.finished.connect(self.done)
         self.frame.connect(self.show_frame)
-        self.camera_message.connect(self.say)
+        self.camera_message.connect(self.camera_say)
         self.camera_stopped.connect(self.stopped)
         self.stop_detection = None
         self.reset_target = threading.Event()
+        self.booting_until = 0.0
+        self.opened = None  # (host, token) while this window keeps the robot's sensors open
+        self.heartbeat = QTimer(self, interval=5000)
+        self.heartbeat.timeout.connect(self.ping)
         self.frame_times = deque(maxlen=30)
         self.setWindowTitle("AMR Station")
         self.resize(820, 700)
@@ -70,6 +124,11 @@ class Station(QWidget):
         self.network = QLabel("ยังไม่ได้เชื่อมต่อ", wordWrap=True)
         left = QVBoxLayout()
         left.addWidget(panel("หุ่น", host_box, token_box, connect))
+        sensors_on = QPushButton("เปิดกล้อง + LiDAR", objectName="primary")
+        sensors_on.clicked.connect(self.open_sensors)
+        sensors_off = QPushButton("ปิด")
+        sensors_off.clicked.connect(self.close_sensors)
+        left.addWidget(panel("เช็คกล้องและ LIDAR (ไม่เปิดมอเตอร์)", sensors_on, sensors_off))
         left.addWidget(panel("เครือข่ายของหุ่นตอนนี้", self.network))
         left.addStretch()
 
@@ -90,7 +149,7 @@ class Station(QWidget):
         buttons.addWidget(join)
         buttons.addWidget(hotspot)
         right = panel("WI-FI ของหุ่น", scan, self.networks, ssid_box, password_box, buttons)
-        self.actions = [connect, scan, join, hotspot]
+        self.actions = [connect, scan, join, hotspot, sensors_on, sensors_off]
 
         self.detect_button = QPushButton("เริ่มตรวจจับคนบนคอมนี้", objectName="primary")
         self.detect_button.clicked.connect(self.toggle_detection)
@@ -104,9 +163,13 @@ class Station(QWidget):
         camera = panel("กล้องและ YOLO", self.video, self.detection_info,
                        QLabel("โหมดตามคนสั่งให้หุ่น", objectName="heading"),
                        self.follow_action, self.follow_info, relock, self.detect_button)
-        tabs = QTabWidget()
+        self.radar = Radar()
+        self.radar_info = QLabel(wordWrap=True)
+        lidar = panel("รอบตัวหุ่นจาก LIDAR (สามเหลี่ยม = หุ่น, ด้านบน = หน้า)", self.radar, self.radar_info)
+        self.tabs = tabs = QTabWidget()
         tabs.addTab(right, "Wi-Fi")
         tabs.addTab(camera, "กล้อง / YOLO")
+        tabs.addTab(lidar, "LiDAR")
 
         body = QHBoxLayout()
         body.addLayout(left, 2)
@@ -117,6 +180,7 @@ class Station(QWidget):
         root.addLayout(body)
 
         self.apply_theme(self.settings.value("theme", "dark"))
+        self.show_follow({})
         self.say("ใส่ที่อยู่หุ่นและรหัสจับคู่ แล้วกดเชื่อมต่อ", "idle")
 
     def apply_theme(self, name):
@@ -180,6 +244,52 @@ class Station(QWidget):
             self.networks.addItem(item)
         self.say(f"พบ {len(found)} เครือข่าย", "ok")
 
+    def tell_robot(self, path, body=None, daemon=True):
+        """Background request to the robot that opened the sensors; errors don't matter (the Pi times out)."""
+        def work(host, token):
+            try:
+                client.call(host, token, path, body)
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=work, args=self.opened, daemon=daemon).start()
+
+    def ping(self):
+        self.tell_robot("/api/ping")
+
+    def closeEvent(self, event):
+        if self.stop_detection:
+            self.stop_detection.set()
+        if self.opened:
+            self.heartbeat.stop()
+            # Not a daemon: the process stays until the request is sent, without freezing the window.
+            self.tell_robot("/api/sensors", {"on": False}, daemon=False)
+        super().closeEvent(event)
+
+    def open_sensors(self):
+        self.opened = (self.host.text().strip(), self.token.text())
+        self.heartbeat.start()
+        self.request("กำลังสั่งเปิดกล้องและ LiDAR...", "/api/sensors", self.sensors_opened, {"on": True})
+
+    def sensors_opened(self, _):
+        self.booting_until = time.monotonic() + 40
+        self.tabs.setCurrentIndex(1)
+        if self.stop_detection is None:
+            self.toggle_detection()
+
+    def close_sensors(self):
+        self.opened = None
+        self.heartbeat.stop()
+        if self.stop_detection:
+            self.stop_detection.set()
+        self.request("กำลังปิดกล้องและ LiDAR...", "/api/sensors",
+                     lambda _: self.say("ปิดกล้องและ LiDAR แล้ว", "ok"), {"on": False})
+
+    def camera_say(self, text, level):
+        if level == "error" and time.monotonic() < self.booting_until:
+            text, level = "รอกล้องและ LiDAR บนหุ่น ราว 20 วินาที...", "warn"
+        self.say(text, level)
+
     def toggle_detection(self):
         if self.stop_detection:
             self.stop_detection.set()
@@ -229,6 +339,11 @@ class Station(QWidget):
             self.say("รับภาพจากหุ่นแล้ว", "ok")
 
     def show_follow(self, follow):
+        scan = follow.get("scan", [])
+        self.radar.show_scan(scan)
+        self.radar_info.setText(
+            f"วงประ {Radar.AVOID_M} ม. = ระยะเริ่มหลบ (จุดแดง)  •  สถานะ {follow.get('state', '-')}" if scan
+            else "ยังไม่มีข้อมูล LiDAR — กดเริ่มตรวจจับในแท็บ กล้อง / YOLO โดยเปิดระบบบน Pi ไว้")
         command = follow.get("cmd")
         if command is None and "state" not in follow:
             self.follow_action.setText("—")

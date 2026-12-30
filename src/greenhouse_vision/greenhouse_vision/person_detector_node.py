@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 # ต้องกำหนดก่อนโหลด OpenCV และ NCNN
+import math
 import os
 
 os.environ.setdefault("OMP_NUM_THREADS", "3")
@@ -21,12 +22,15 @@ import rclpy
 from rclpy.node import Node
 from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
 from geometry_msgs.msg import Twist
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Empty, Float32, String
 from ultralytics import YOLO
 
 from greenhouse_vision_msgs.msg import PersonDetection
 
 from .camera_stream import CameraState, LatestFrameCamera
+from .lidar_sectors import polar_bins
 from .remote_link import RemoteLink
 from .safe_run import run_node
 from .target_lock import TargetLock
@@ -294,6 +298,12 @@ class PersonDetectorNode(Node):
             self.create_subscription(
                 Twist, "/cmd_vel",
                 lambda m: self._note("cmd", [m.linear.x, m.linear.y, m.angular.z]), 1,
+            )
+            self.declare_parameter("lidar_angle_offset_deg", 180.0)
+            offset = math.radians(float(self.get_parameter("lidar_angle_offset_deg").value))
+            self.create_subscription(
+                LaserScan, "/scan",
+                lambda m: self._note("scan", polar_bins(m, offset)), qos_profile_sensor_data,
             )
             self.get_logger().info(f"PC detection link on port {self.remote.start()}")
 

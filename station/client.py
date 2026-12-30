@@ -1,7 +1,9 @@
 """Calls to the robot's network service (pi_agent.py). Standard library only."""
+import functools
 import json
 import queue
 import re
+import socket
 import threading
 import urllib.error
 import urllib.request
@@ -19,12 +21,19 @@ def check(host, token):
         raise RuntimeError("รหัสจับคู่เป็นตัวอักษรอังกฤษหรือตัวเลขเท่านั้น")
 
 
+@functools.lru_cache(maxsize=8)
+def address(host):
+    """IPv4 of the robot. By name, Windows tries its IPv6 address first and loses 2 s on every request
+    (the robot listens on IPv4 only)."""
+    return socket.getaddrinfo(host, None, socket.AF_INET)[0][4][0]
+
+
 def call(host, token, path, body=None):
     check(host, token)
-    request = urllib.request.Request(
-        f"http://{host}:{PORT}{path}", headers={"X-Token": token},
-        data=None if body is None else json.dumps(body).encode())
     try:
+        request = urllib.request.Request(
+            f"http://{address(host)}:{PORT}{path}", headers={"X-Token": token},
+            data=None if body is None else json.dumps(body).encode())
         with opener.open(request, timeout=20) as reply:
             return json.load(reply)
     except urllib.error.HTTPError as e:
@@ -36,14 +45,16 @@ def call(host, token, path, body=None):
             message = f"หุ่นตอบกลับผิดพลาด ({e.code})"
         raise RuntimeError(message) from None
     except (OSError, ValueError):
+        address.cache_clear()  # the robot may have a new address
         raise RuntimeError("ติดต่อหุ่นไม่ได้ ตรวจว่าเปิดเครื่องและอยู่เครือข่ายเดียวกัน") from None
 
 
 def exchange(host, token, body):
     """One request to the robot's detector: (sequence, jpeg, follow), or None when no frame was asked for."""
-    request = urllib.request.Request(
-        f"http://{host}:{DETECT_PORT}/api/detect", headers={"X-Token": token}, data=json.dumps(body).encode())
     try:
+        request = urllib.request.Request(
+            f"http://{address(host)}:{DETECT_PORT}/api/detect", headers={"X-Token": token},
+            data=json.dumps(body).encode())
         with opener.open(request, timeout=2) as reply:
             if reply.status == 204:
                 return None
@@ -53,6 +64,7 @@ def exchange(host, token, body):
         raise RuntimeError("รหัสจับคู่ไม่ถูกต้อง" if e.code == 401 else
                            "กล้องบนหุ่นยังไม่มีภาพ" if e.code == 503 else f"หุ่นตอบกลับผิดพลาด ({e.code})") from None
     except (OSError, ValueError):
+        address.cache_clear()
         raise RuntimeError("ติดต่อตัวตรวจจับไม่ได้ ตรวจว่าโปรแกรมตรวจจับคนบน Pi ทำงานอยู่") from None
 
 

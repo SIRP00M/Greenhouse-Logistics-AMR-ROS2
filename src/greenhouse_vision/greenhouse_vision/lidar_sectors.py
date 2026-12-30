@@ -24,6 +24,18 @@ def _wrap_diff(a, b):
     return math.atan2(math.sin(a - b), math.cos(a - b))
 
 
+def polar_bins(scan, lidar_offset_rad, count=180):
+    """Nearest range in cm per bin of the robot frame (bin 0 = front, counting to the left); 0 = no return."""
+    ranges = np.asarray(scan.ranges, dtype=np.float64)
+    angles = scan.angle_min + scan.angle_increment * np.arange(len(ranges)) - lidar_offset_rad
+    valid = (np.isfinite(ranges) & (ranges >= max(scan.range_min, RANGE_FLOOR_M))
+             & (ranges <= min(scan.range_max, RANGE_CAP_M)))
+    bins = np.rint(angles[valid] / (2 * math.pi / count)).astype(int) % count
+    nearest = np.full(count, np.inf)
+    np.minimum.at(nearest, bins, ranges[valid])
+    return [int(round(r * 100)) if np.isfinite(r) else 0 for r in nearest]
+
+
 class ScanSectors:
     def __init__(self, lidar_offset_rad):
         self.lidar_offset = float(lidar_offset_rad)
