@@ -67,3 +67,23 @@ def test_explicit_camera_device_is_kept(monkeypatch):
     camera = camera_stream.LatestFrameCamera(device="/dev/video5")
     camera._open()
     assert camera.device == "/dev/video5"
+
+
+def test_full_frame_rate_restores_the_previous_setting():
+    from greenhouse_vision.camera_stream import LatestFrameCamera
+
+    camera, state = LatestFrameCamera("/dev/null"), [1]
+
+    def control(value=None):
+        if value is None:
+            return state[0]
+        state[0] = value
+
+    camera._control = control
+    camera.set_full_frame_rate(False)
+    assert state == [1]
+    camera.set_full_frame_rate(True)
+    camera.set_full_frame_rate(True)
+    assert state == [0]
+    camera.set_full_frame_rate(False)
+    assert state == [1]

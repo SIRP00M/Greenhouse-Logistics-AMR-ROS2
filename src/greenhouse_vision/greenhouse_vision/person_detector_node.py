@@ -20,16 +20,25 @@ import numpy as np
 import rclpy
 from rclpy.node import Node
 from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
+from geometry_msgs.msg import Twist
+from std_msgs.msg import Empty, Float32, String
 from ultralytics import YOLO
 
 from greenhouse_vision_msgs.msg import PersonDetection
 
 from .camera_stream import CameraState, LatestFrameCamera
+from .remote_link import RemoteLink
 from .safe_run import run_node
+from .target_lock import TargetLock
 
 
 cv2.setNumThreads(1)
 cv2.ocl.setUseOpenCL(False)
+
+# While the PC detects, the loop only publishes its results, so it can follow the camera rate.
+REMOTE_POLL_HZ = 60.0
+# Stay at full camera rate this long after the PC goes quiet, so short Wi-Fi gaps do not toggle it.
+PC_HOLD_S = 5.0
 
 MODEL_DIR_NAME = "yolo11n_ncnn_model"
 
@@ -90,7 +99,7 @@ class PersonDetectorNode(Node):
 
         self.declare_parameter(
             "target_strategy",
-            "largest",
+            "locked",
         )
         self.declare_parameter(
             "log_interval_sec",
@@ -161,11 +170,12 @@ class PersonDetectorNode(Node):
             raise ValueError("target_fps must be greater than zero")
 
         if self.target_strategy not in {
+            "locked",
             "largest",
             "highest_confidence",
         }:
             raise ValueError(
-                "target_strategy must be 'largest' "
+                "target_strategy must be 'locked', 'largest' "
                 "or 'highest_confidence'"
             )
 
@@ -193,6 +203,11 @@ class PersonDetectorNode(Node):
 
         self.stale_frames_skipped = 0
         self.camera_failed = False
+
+        # "locked": keep the first person; publish on /follow_reset to choose again.
+        self.lock = TargetLock()
+        self.follow = {}
+        self.create_subscription(Empty, "/follow_reset", lambda _: self.reset_target(), 1)
 
         self.camera = LatestFrameCamera(
             device=self.device,
@@ -259,6 +274,28 @@ class PersonDetectorNode(Node):
         self.detector_timestamps = deque(maxlen=50)
 
         self.last_log_time = time.perf_counter()
+
+        # Optional PC offload: only with a pairing code (>= 8 chars) in $AMR_TOKEN.
+        self.detector_source = "pi"
+        self.last_pc_time = float("-inf")
+        self.remote = None
+        token = os.environ.get("AMR_TOKEN", "")
+        if len(token) >= 8:
+            self.remote = RemoteLink(
+                token,
+                self.camera.get_latest,
+                lambda image: cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tobytes(),
+                status=self._follow_status,
+                reset=self.reset_target,
+            )
+            # Read-only copies of what the follower decides, for the PC screen.
+            self.create_subscription(String, "/follow_state", lambda m: self._note("state", m.data), 1)
+            self.create_subscription(Float32, "/person_distance", lambda m: self._note("distance", m.data), 1)
+            self.create_subscription(
+                Twist, "/cmd_vel",
+                lambda m: self._note("cmd", [m.linear.x, m.linear.y, m.angular.z]), 1,
+            )
+            self.get_logger().info(f"PC detection link on port {self.remote.start()}")
 
         self.detection_stop_event = threading.Event()
 
@@ -335,6 +372,8 @@ class PersonDetectorNode(Node):
         for key, value in camera.items():
             status.values.append(KeyValue(key=key, value=str(value)))
 
+        status.values.append(KeyValue(key="detector_source", value=self.detector_source))
+
         status.values.append(
             KeyValue(
                 key="stale_frames_skipped",
@@ -364,7 +403,6 @@ class PersonDetectorNode(Node):
         เพื่อไม่ให้ executor jitter ลดอัตรา Publish
         """
 
-        target_period = 1.0 / self.target_fps
         next_detection_time = time.perf_counter()
 
         while (
@@ -389,7 +427,9 @@ class PersonDetectorNode(Node):
 
                 self.detection_stop_event.wait(timeout=0.1)
 
-            next_detection_time += target_period
+            next_detection_time += 1.0 / (
+                REMOTE_POLL_HZ if self.detector_source == "pc" else self.target_fps
+            )
 
             after_detection = time.perf_counter()
 
@@ -428,7 +468,46 @@ class PersonDetectorNode(Node):
 
         return int(np.argmax(areas))
 
+    def _note(self, key: str, value) -> None:
+        self.follow[key] = (value, time.monotonic())
+
+    def _follow_status(self) -> dict:
+        """Follower values newer than one second (NaN / inf left out)."""
+        now = time.monotonic()
+        return {
+            key: value for key, (value, stamp) in list(self.follow.items())
+            if now - stamp < 1.0 and (isinstance(value, str) or np.all(np.isfinite(value)))
+        }
+
+    def reset_target(self) -> None:
+        self.lock.reset()
+        self.get_logger().info("Target forgotten: the next steady person will be followed")
+
+    def _set_source(self, source: str) -> None:
+        if source != self.detector_source:
+            self.detector_source = source
+            self.get_logger().info(f"Person detection now runs on: {source}")
+
     def detect_once(self) -> None:
+        if self.remote is not None:
+            remote = self.remote.poll()
+
+            if remote is not None:
+                self.last_pc_time = time.perf_counter()
+
+            # Full camera rate only while the PC helps; alone, the camera behaves as before.
+            self.camera.set_full_frame_rate(time.perf_counter() - self.last_pc_time < PC_HOLD_S)
+
+            if remote is not None:
+                self._set_source("pc")
+
+                if remote is not False:
+                    self._publish_remote(remote)
+
+                return
+
+            self._set_source("pi")
+
         latest = self.camera.get_latest()
 
         if latest is None:
@@ -472,10 +551,35 @@ class PersonDetectorNode(Node):
             inference_end - capture_timestamp
         ) * 1000.0
 
-        self.detector_timestamps.append(inference_end)
-        detector_fps = self._calculate_detector_fps()
-
         frame_height, frame_width = frame.shape[:2]
+        xyxy = confidences = ()
+
+        if result.boxes is not None and len(result.boxes) > 0:
+            xyxy = result.boxes.xyxy.cpu().numpy()
+            confidences = result.boxes.conf.cpu().numpy()
+
+        self._publish_detection(
+            frame, xyxy, confidences,
+            frame_age_ms, inference_ms, end_to_end_ms,
+        )
+
+    def _publish_remote(self, remote: dict) -> None:
+        boxes = np.array(remote["boxes"], dtype=float).reshape(-1, 5)
+        boxes = boxes[boxes[:, 4] >= self.confidence]
+        age_ms = (time.perf_counter() - remote["captured"]) * 1000.0
+
+        self._publish_detection(
+            remote["image"], boxes[:, :4], boxes[:, 4],
+            max(0.0, age_ms - remote["infer_ms"]), remote["infer_ms"], age_ms,
+        )
+
+    def _publish_detection(
+        self, frame, xyxy, confidences,
+        frame_age_ms, inference_ms, end_to_end_ms,
+    ) -> None:
+        frame_height, frame_width = frame.shape[:2]
+        self.detector_timestamps.append(time.perf_counter())
+        detector_fps = self._calculate_detector_fps()
 
         message = PersonDetection()
 
@@ -504,17 +608,22 @@ class PersonDetectorNode(Node):
         message.inference_ms = float(inference_ms)
         message.end_to_end_ms = float(end_to_end_ms)
 
-        if result.boxes is not None and len(result.boxes) > 0:
-            xyxy = result.boxes.xyxy.cpu().numpy()
-            confidences = result.boxes.conf.cpu().numpy()
-
+        if len(xyxy) > 0:
             message.person_count = int(len(xyxy))
 
-            target_index = self._select_target(
-                xyxy,
-                confidences,
-            )
 
+        if self.target_strategy == "locked":
+            was_locked = self.lock.locked
+            target_index = self.lock.select(frame, xyxy, confidences, time.monotonic())
+
+            if self.lock.locked and not was_locked:
+                self.get_logger().info("Target locked")
+        else:
+            target_index = self._select_target(xyxy, confidences) if len(xyxy) > 0 else None
+
+        self._note("locked", "yes" if self.lock.locked else "no")
+
+        if target_index is not None:
             x_min, y_min, x_max, y_max = xyxy[
                 target_index
             ]
@@ -560,6 +669,9 @@ class PersonDetectorNode(Node):
                 horizontal_error
             )
             message.area_ratio = float(area_ratio)
+            self._note("target", [x_min, y_min, x_max, y_max])
+        else:
+            self.follow.pop("target", None)
 
         self.publisher.publish(message)
 
@@ -570,6 +682,7 @@ class PersonDetectorNode(Node):
                 f"camera={self.camera.get_capture_fps():.2f} FPS | "
                 f"detect={detector_fps:.2f} FPS | "
                 f"persons={message.person_count} | "
+                f"source={self.detector_source} | "
                 f"infer={inference_ms:.1f} ms | "
                 f"age={frame_age_ms:.1f} ms | "
                 f"e2e={end_to_end_ms:.1f} ms"
@@ -586,6 +699,9 @@ class PersonDetectorNode(Node):
             and self.detection_thread is not None
         ):
             self.detection_thread.join(timeout=3.0)
+
+        if getattr(self, "remote", None) is not None:
+            self.remote.stop()
 
         if hasattr(self, "camera") and self.camera is not None:
             self.camera.stop()

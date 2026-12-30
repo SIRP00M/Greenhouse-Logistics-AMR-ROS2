@@ -12,7 +12,7 @@ person_detector:
     target_fps: 11.0
     warmup_runs: 60
 
-    # largest หรือ highest_confidence
-    target_strategy: largest
+    # locked (ตามคนแรก), largest หรือ highest_confidence
+    target_strategy: locked
 
     log_interval_sec: 2.0

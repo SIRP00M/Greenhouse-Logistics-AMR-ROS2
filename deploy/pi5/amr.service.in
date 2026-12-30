@@ -16,6 +16,8 @@ Environment=AMR_VENV=@AMR_VENV@
 Environment=AMR_DEPS=@AMR_DEPS@
 Environment=ROS_LOCALHOST_ONLY=1
 Environment=PYTHONUNBUFFERED=1
+# Pairing code written by station/install_agent.sh; enables PC detection. Optional.
+EnvironmentFile=-/etc/amr-agent.env
 ExecStart=/bin/bash -c '. "$AMR_REPO/scripts/amr_env.sh" && exec ros2 launch greenhouse_vision greenhouse_amr.launch.py profile:=pi5_standalone research_logger:=true result_class:=bench'
 # SIGINT first: launch relays it and every node publishes its zero command / STOP before exiting
 KillSignal=SIGINT

@@ -12,6 +12,9 @@ QSS = """
 QWidget {{ background: {bg}; color: {text}; font-family: "Segoe UI", "Leelawadee UI"; font-size: 14px; }}
 QFrame#panel {{ background: {panel}; border: 1px solid {border}; border-radius: 6px; }}
 QFrame#panel QLabel {{ background: transparent; }}
+QTabWidget::pane {{ border: none; }}
+QTabBar::tab {{ padding: 6px 16px; border-bottom: 2px solid transparent; }}
+QTabBar::tab:selected {{ border-bottom-color: {accent}; font-weight: 600; }}
 QLabel#title {{ font-size: 20px; font-weight: 600; }}
 QLabel#heading {{ font-size: 12px; font-weight: 600; color: {muted}; }}
 QLabel#state {{ font-weight: 600; }}

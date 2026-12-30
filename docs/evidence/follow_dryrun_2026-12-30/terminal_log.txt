@@ -1,0 +1,231 @@
+[INFO] [launch]: All log files can be found below /home/poom/.ros/log/2026-12-30-23-05-39-836007-poom-20868
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [sllidar_node-1]: process started with pid [20897]
+[sllidar_node-1] [WARN] [1798646739.972419692] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[sllidar_node-1] [WARN] [1798646739.972446710] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[sllidar_node-1] [INFO] [1798646739.994497169] [sllidar_node]: SLLidar running on ROS2 package SLLidar.ROS2 SDK Version:1.0.1, SLLIDAR SDK Version:2.1.0
+[sllidar_node-1] [INFO] [1798646740.514228502] [sllidar_node]: SLLidar S/N: E9B6E0F6C1E092D8A19E9FF9791A4616
+[sllidar_node-1] [INFO] [1798646740.514320020] [sllidar_node]: Firmware Ver: 1.02
+[sllidar_node-1] [INFO] [1798646740.514342649] [sllidar_node]: Hardware Rev: 18
+[sllidar_node-1] [INFO] [1798646740.516957705] [sllidar_node]: SLLidar health status : 0
+[sllidar_node-1] [INFO] [1798646740.516994779] [sllidar_node]: SLLidar health status : OK.
+[sllidar_node-1] [INFO] [1798646740.791096421] [sllidar_node]: current scan mode: Standard, sample rate: 5 Khz, max_distance: 16.0 m, scan frequency:10.0 Hz,
+[INFO] [person_detector-2]: process started with pid [20913]
+[INFO] [person_follower_fusion-3]: process started with pid [20916]
+[person_detector-2] [WARN] [1798646743.522422834] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[person_detector-2] [WARN] [1798646743.522464741] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[person_detector-2] [INFO] [1798646743.621033097] [person_detector]: Starting latest-frame camera...
+[person_detector-2] [CAMERA WARNING] v4l2 control failed: [Errno 2] No such file or directory: 'v4l2-ctl'
+[person_detector-2] [CAMERA] Trying GStreamer backend...
+[person_detector-2] [CAMERA WARNING] OpenCV GStreamer backend unavailable or failed to open camera.
+[person_detector-2] [CAMERA] Falling back to V4L2...
+[person_follower_fusion-3] [WARN] [1798646743.645966998] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[person_follower_fusion-3] [WARN] [1798646743.645996387] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[person_detector-2] [CAMERA] V4L2 opened: device=/dev/video0 resolution=640x480 fps=30.00 FOURCC=MJPG
+[person_detector-2] [CAMERA] Capture thread started using V4L2
+[person_follower_fusion-3] [INFO] [1798646743.776002784] [person_follower_fusion]: =============================================
+[person_follower_fusion-3] [INFO] [1798646743.777205980] [person_follower_fusion]:  PERSON FOLLOWER + LIDAR AVOIDANCE READY
+[person_follower_fusion-3] [INFO] [1798646743.778328991] [person_follower_fusion]:  target distance : 1.50 m
+[person_follower_fusion-3] [INFO] [1798646743.779474575] [person_follower_fusion]:  lidar offset    : 180.0 deg
+[person_follower_fusion-3] [INFO] [1798646743.780593975] [person_follower_fusion]:  avoid trigger   : 0.80 m
+[person_follower_fusion-3] [INFO] [1798646743.781793411] [person_follower_fusion]: =============================================
+[person_detector-2] [INFO] [1798646744.056613548] [person_detector]: First camera frame: 640x480
+[person_detector-2] [INFO] [1798646744.057716855] [person_detector]: Loading NCNN model: /home/poom/Greenhouse-Logistics-AMR-ROS2/yolo11n_ncnn_model
+[person_detector-2] [INFO] [1798646744.060598132] [person_detector]: Warming up model for 20 runs...
+[person_detector-2] Loading /home/poom/Greenhouse-Logistics-AMR-ROS2/yolo11n_ncnn_model for NCNN inference...
+[person_detector-2] [INFO] [1798646745.084762718] [person_detector]: Model warm-up completed
+[person_detector-2] [INFO] [1798646745.085409880] [person_detector]: NCNN threads: 1 (library default) -> 1 (active)
+[person_detector-2] [INFO] [1798646745.096771764] [person_detector]: PC detection link on port 8767
+[person_detector-2] [INFO] [1798646745.103943159] [person_detector]: Person detector started: camera=640x480@30FPS, YOLO=320, target=10.0FPS
+[person_follower_fusion-3] [INFO] [1798646746.754287490] [person_follower_fusion]: AVOID_LEFT     | xerr=-0.33 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.35)
+[person_follower_fusion-3] [INFO] [1798646747.303322620] [person_follower_fusion]: AVOID_LEFT     | xerr=-0.24 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.35)
+[person_follower_fusion-3] [INFO] [1798646747.852083215] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.41 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646748.352250979] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.44 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646748.904167312] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.50 | person=--- | F=0.50 L=1.13 R=0.12 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646749.404436779] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.51 | person=--- | F=0.50 L=1.14 R=0.12 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646749.904238379] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.51 | person=--- | F=0.50 L=0.88 R=0.12 | cmd=(+0.00,+0.20,-0.35)
+[person_detector-2] [INFO] [1798646750.148616004] [person_detector]: camera=26.25 FPS | detect=10.00 FPS | persons=1 | source=pi | infer=49.8 ms | age=7.2 ms | e2e=57.0 ms
+[person_follower_fusion-3] [INFO] [1798646750.452035185] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.51 | person=--- | F=0.50 L=1.14 R=0.12 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646750.952045709] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.52 | person=--- | F=0.50 L=1.14 R=0.12 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646751.504231706] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.44 | person=--- | F=0.50 L=1.16 R=0.12 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646752.052063048] [person_follower_fusion]: AVOID_LEFT     | xerr=-0.09 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.13)
+[person_follower_fusion-3] [INFO] [1798646752.604466322] [person_follower_fusion]: AVOID_LEFT     | xerr=-0.28 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.35)
+[person_follower_fusion-3] [INFO] [1798646753.152477404] [person_follower_fusion]: AVOID_LEFT     | xerr=-0.30 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.35)
+[person_follower_fusion-3] [INFO] [1798646753.704203848] [person_follower_fusion]: AVOID_LEFT     | xerr=-0.31 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.35)
+[person_follower_fusion-3] [INFO] [1798646754.252034709] [person_follower_fusion]: AVOID_LEFT     | xerr=-0.30 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.35)
+[person_follower_fusion-3] [INFO] [1798646754.804366502] [person_follower_fusion]: AVOID_LEFT     | xerr=-0.07 | person=--- | F=0.50 L=1.16 R=0.12 | cmd=(+0.00,+0.20,+0.11)
+[person_detector-2] [INFO] [1798646755.153365015] [person_detector]: camera=26.52 FPS | detect=9.99 FPS | persons=1 | source=pi | infer=53.3 ms | age=31.7 ms | e2e=85.0 ms
+[person_follower_fusion-3] [INFO] [1798646755.304726876] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.00 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646755.852061166] [person_follower_fusion]: AVOID_LEFT     | xerr=-0.04 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646756.352116153] [person_follower_fusion]: AVOID_LEFT     | xerr=-0.01 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646756.904345594] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.00 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646757.452212658] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.00 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646758.004188638] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.00 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646758.504441976] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.00 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646759.004409316] [person_follower_fusion]: AVOID_LEFT     | xerr=-0.00 | person=--- | F=0.50 L=1.16 R=0.12 | cmd=(+0.00,+0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646759.552184547] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.00 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646760.103860011] [person_follower_fusion]: AVOID_LEFT     | xerr=-0.01 | person=--- | F=0.50 L=1.15 R=0.12 | cmd=(+0.00,+0.20,+0.00)
+[person_detector-2] [INFO] [1798646760.245869696] [person_detector]: camera=18.12 FPS | detect=10.01 FPS | persons=1 | source=pi | infer=47.1 ms | age=14.7 ms | e2e=61.8 ms
+[person_follower_fusion-3] [INFO] [1798646760.652003666] [person_follower_fusion]: AVOID_LEFT     | xerr=-0.00 | person=--- | F=0.57 L=1.30 R=0.12 | cmd=(+0.00,+0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646761.152088949] [person_follower_fusion]: NO RANGE       | xerr=-0.00 | person=--- | F=8.00 L=1.97 R=0.48 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646761.704412445] [person_follower_fusion]: NO RANGE       | xerr=-0.00 | person=--- | F=8.00 L=0.38 R=0.76 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646762.252169844] [person_follower_fusion]: AVOID_RIGHT    | xerr=-0.00 | person=--- | F=0.20 L=1.21 R=8.00 | cmd=(+0.00,-0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646762.803847770] [person_follower_fusion]: AVOID_RIGHT    | xerr=-0.00 | person=--- | F=0.23 L=1.20 R=8.00 | cmd=(+0.00,-0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646763.304306607] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.00 | person=--- | F=0.21 L=1.37 R=8.00 | cmd=(+0.00,-0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646763.804245854] [person_follower_fusion]: AVOID_RIGHT    | xerr=-0.00 | person=--- | F=0.22 L=1.40 R=8.00 | cmd=(+0.00,-0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646764.352041474] [person_follower_fusion]: AVOID_RIGHT    | xerr=-0.00 | person=--- | F=0.23 L=1.40 R=8.00 | cmd=(+0.00,-0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646764.852085721] [person_follower_fusion]: AVOID_RIGHT    | xerr=-0.00 | person=--- | F=0.26 L=1.05 R=8.00 | cmd=(+0.00,-0.20,+0.00)
+[person_detector-2] [INFO] [1798646765.349534744] [person_detector]: camera=15.00 FPS | detect=9.99 FPS | persons=1 | source=pi | infer=50.7 ms | age=47.5 ms | e2e=98.3 ms
+[person_follower_fusion-3] [INFO] [1798646765.352063338] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.00 | person=--- | F=0.29 L=1.40 R=1.07 | cmd=(+0.00,-0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646765.852128751] [person_follower_fusion]: AVOID_RIGHT    | xerr=-0.01 | person=--- | F=0.32 L=1.25 R=1.04 | cmd=(+0.00,-0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646766.404342433] [person_follower_fusion]: AVOID_RIGHT    | xerr=-0.00 | person=--- | F=0.32 L=1.32 R=1.03 | cmd=(+0.00,-0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646766.904437476] [person_follower_fusion]: AVOID_RIGHT    | xerr=-0.00 | person=--- | F=0.33 L=1.18 R=1.00 | cmd=(+0.00,-0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646767.404751147] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.09 | person=--- | F=0.43 L=1.40 R=0.98 | cmd=(+0.00,-0.20,-0.13)
+[person_follower_fusion-3] [INFO] [1798646767.952025270] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.28 | person=--- | F=0.50 L=1.50 R=0.94 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646768.452168535] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.41 | person=--- | F=0.55 L=1.75 R=0.90 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646769.004049756] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.43 | person=--- | F=0.46 L=1.77 R=0.94 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646769.503521081] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.39 | person=--- | F=0.48 L=1.72 R=1.04 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646770.052034326] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.38 | person=--- | F=0.60 L=1.73 R=1.05 | cmd=(+0.00,-0.20,-0.35)
+[person_detector-2] [INFO] [1798646770.349794082] [person_detector]: camera=17.46 FPS | detect=9.99 FPS | persons=2 | source=pi | infer=50.9 ms | age=31.0 ms | e2e=81.9 ms
+[person_follower_fusion-3] [INFO] [1798646770.552035036] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.40 | person=--- | F=0.61 L=1.72 R=1.04 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646771.102897801] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.38 | person=--- | F=0.65 L=1.71 R=1.07 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646771.652060486] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.41 | person=--- | F=0.14 L=1.69 R=1.08 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646772.152188121] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.41 | person=--- | F=0.14 L=1.68 R=1.08 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646772.702989109] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.40 | person=--- | F=0.14 L=1.67 R=1.10 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646773.203094615] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.40 | person=--- | F=0.67 L=1.48 R=1.12 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646773.752102152] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.40 | person=--- | F=0.57 L=1.61 R=1.13 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646774.302957140] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.40 | person=--- | F=0.35 L=1.63 R=1.13 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646774.803010313] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.40 | person=--- | F=0.22 L=1.63 R=1.12 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646775.303129262] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.41 | person=--- | F=0.22 L=1.63 R=1.12 | cmd=(+0.00,-0.20,-0.35)
+[person_detector-2] [INFO] [1798646775.350128697] [person_detector]: camera=29.97 FPS | detect=10.00 FPS | persons=2 | source=pi | infer=50.0 ms | age=31.8 ms | e2e=81.8 ms
+[person_follower_fusion-3] [INFO] [1798646775.803124954] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.41 | person=--- | F=0.19 L=1.64 R=1.11 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646776.351944178] [person_follower_fusion]: EMERGENCY      | xerr=+0.41 | person=--- | F=0.14 L=1.64 R=1.12 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646776.852043313] [person_follower_fusion]: EMERGENCY      | xerr=+0.41 | person=--- | F=0.19 L=1.65 R=1.15 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646777.402741728] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.41 | person=--- | F=0.12 L=1.23 R=1.15 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646777.903454137] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.42 | person=--- | F=8.00 L=0.10 R=1.01 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646778.452039659] [person_follower_fusion]: NO RANGE       | xerr=+0.44 | person=--- | F=8.00 L=1.27 R=1.40 | cmd=(+0.00,+0.00,-0.66)
+[person_follower_fusion-3] [INFO] [1798646778.952180275] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.44 | person=1.14m | F=1.14 L=1.15 R=1.67 | cmd=(+0.00,+0.00,-0.66)
+[person_follower_fusion-3] [INFO] [1798646779.503104800] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.45 | person=1.03m | F=1.03 L=1.23 R=1.61 | cmd=(+0.00,+0.00,-0.68)
+[person_follower_fusion-3] [INFO] [1798646780.003195898] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.47 | person=1.04m | F=1.04 L=1.16 R=1.66 | cmd=(+0.00,+0.00,-0.70)
+[person_detector-2] [INFO] [1798646780.449973179] [person_detector]: camera=30.01 FPS | detect=10.00 FPS | persons=2 | source=pi | infer=49.9 ms | age=31.0 ms | e2e=80.9 ms
+[person_follower_fusion-3] [INFO] [1798646780.503212718] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.48 | person=1.04m | F=1.04 L=1.16 R=1.69 | cmd=(+0.00,+0.00,-0.72)
+[person_follower_fusion-3] [INFO] [1798646781.052174664] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.50 | person=1.04m | F=1.03 L=1.14 R=1.70 | cmd=(+0.00,+0.00,-0.75)
+[person_follower_fusion-3] [INFO] [1798646781.603201151] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.52 | person=1.05m | F=1.05 L=1.12 R=1.48 | cmd=(+0.00,+0.00,-0.78)
+[person_follower_fusion-3] [INFO] [1798646782.152140300] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.58 | person=--- | F=1.12 L=0.10 R=1.67 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646782.702794345] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.57 | person=--- | F=0.89 L=1.18 R=1.62 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646783.202800110] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.57 | person=--- | F=0.88 L=1.07 R=1.64 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646783.703154892] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.57 | person=0.92m | F=0.85 L=1.08 R=1.58 | cmd=(+0.00,+0.00,-0.80)
+[person_follower_fusion-3] [INFO] [1798646784.252021819] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.54 | person=--- | F=0.76 L=1.03 R=1.66 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646784.802686234] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.44 | person=--- | F=0.83 L=1.09 R=1.67 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646785.302853165] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.44 | person=--- | F=0.92 L=1.11 R=1.66 | cmd=(+0.00,+0.20,-0.35)
+[person_detector-2] [INFO] [1798646785.450694736] [person_detector]: camera=30.00 FPS | detect=10.00 FPS | persons=2 | source=pi | infer=50.6 ms | age=31.0 ms | e2e=81.6 ms
+[person_follower_fusion-3] [INFO] [1798646785.803229928] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.46 | person=0.92m | F=1.07 L=1.17 R=1.61 | cmd=(+0.00,+0.00,-0.69)
+[person_follower_fusion-3] [INFO] [1798646786.303085824] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.74 | person=0.95m | F=0.88 L=1.10 R=1.52 | cmd=(+0.00,+0.00,-0.80)
+[person_follower_fusion-3] [INFO] [1798646786.852202898] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.71 | person=1.07m | F=0.82 L=0.88 R=1.61 | cmd=(+0.00,+0.00,-0.80)
+[person_follower_fusion-3] [INFO] [1798646787.402793869] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.37 | person=--- | F=0.84 L=0.78 R=0.50 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646787.902857616] [person_follower_fusion]: AVOID_RIGHT    | xerr=-0.00 | person=--- | F=0.83 L=0.81 R=1.95 | cmd=(+0.00,-0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646788.452550408] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.00 | person=--- | F=0.77 L=1.03 R=1.74 | cmd=(+0.00,-0.20,+0.00)
+[person_follower_fusion-3] [INFO] [1798646789.004161557] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.69 | person=--- | F=0.68 L=1.40 R=1.38 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646789.552004973] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.46 | person=--- | F=0.67 L=0.25 R=1.30 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646790.052258293] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.51 | person=--- | F=0.76 L=1.28 R=1.36 | cmd=(+0.00,-0.20,-0.35)
+[person_detector-2] [INFO] [1798646790.451314163] [person_detector]: camera=26.96 FPS | detect=10.00 FPS | persons=1 | source=pi | infer=50.1 ms | age=13.1 ms | e2e=63.2 ms
+[person_follower_fusion-3] [INFO] [1798646790.552543741] [person_follower_fusion]: NO RANGE       | xerr=+0.65 | person=--- | F=8.00 L=1.07 R=1.32 | cmd=(+0.00,+0.00,-0.80)
+[person_follower_fusion-3] [INFO] [1798646791.103736116] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.61 | person=--- | F=8.00 L=1.08 R=0.10 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646791.604565394] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.61 | person=--- | F=8.00 L=1.03 R=0.10 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646792.103864164] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.61 | person=--- | F=8.00 L=1.19 R=0.10 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646792.652073522] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.61 | person=--- | F=8.00 L=1.19 R=0.10 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646793.152537618] [person_follower_fusion]: NO RANGE       | xerr=+0.62 | person=--- | F=8.00 L=1.18 R=8.00 | cmd=(+0.00,+0.00,-0.80)
+[person_follower_fusion-3] [INFO] [1798646793.704647745] [person_follower_fusion]: EMERGENCY      | xerr=+0.39 | person=--- | F=0.76 L=1.13 R=0.14 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646794.204402716] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.68 | person=--- | F=0.78 L=1.11 R=8.00 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646794.752184651] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.67 | person=--- | F=0.77 L=1.12 R=8.00 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646795.304873034] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.67 | person=--- | F=0.78 L=1.12 R=8.00 | cmd=(+0.00,-0.20,-0.35)
+[person_detector-2] [INFO] [1798646795.550941981] [person_detector]: camera=30.03 FPS | detect=10.00 FPS | persons=1 | source=pi | infer=52.0 ms | age=12.8 ms | e2e=64.9 ms
+[person_follower_fusion-3] [INFO] [1798646795.852105473] [person_follower_fusion]: EMERGENCY      | xerr=+0.62 | person=--- | F=0.78 L=1.09 R=8.00 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646796.404568671] [person_follower_fusion]: EMERGENCY      | xerr=+0.61 | person=--- | F=0.10 L=1.01 R=0.10 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646796.904603585] [person_follower_fusion]: EMERGENCY      | xerr=+0.62 | person=--- | F=0.10 L=1.00 R=0.10 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646797.404389555] [person_follower_fusion]: EMERGENCY      | xerr=+0.61 | person=--- | F=0.10 L=1.00 R=0.10 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646797.952486340] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.48 | person=--- | F=0.81 L=1.00 R=1.11 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646798.505634294] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.46 | person=1.54m | F=1.52 L=0.76 R=2.51 | cmd=(+0.00,+0.00,-0.69)
+[person_follower_fusion-3] [INFO] [1798646799.052186997] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.62 | person=--- | F=0.38 L=1.60 R=0.13 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646799.604757991] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.66 | person=--- | F=0.30 L=1.58 R=0.12 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646800.152457297] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.68 | person=--- | F=0.28 L=1.57 R=1.20 | cmd=(+0.00,+0.20,-0.35)
+[person_detector-2] [INFO] [1798646800.551510760] [person_detector]: camera=29.97 FPS | detect=9.99 FPS | persons=1 | source=pi | infer=52.6 ms | age=12.5 ms | e2e=65.1 ms
+[person_follower_fusion-3] [INFO] [1798646800.704678405] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.68 | person=--- | F=0.29 L=1.61 R=1.05 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646801.252299860] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.69 | person=--- | F=0.36 L=1.62 R=1.02 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646801.804358284] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.68 | person=--- | F=0.50 L=1.65 R=0.96 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646802.352197219] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.56 | person=--- | F=0.63 L=1.64 R=1.11 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646802.852238465] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.50 | person=--- | F=0.61 L=1.56 R=1.20 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646803.404356352] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.23 | person=--- | F=0.51 L=1.48 R=1.23 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646803.904881706] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.14 | person=--- | F=0.42 L=1.41 R=1.24 | cmd=(+0.00,+0.20,-0.21)
+[person_follower_fusion-3] [INFO] [1798646804.452543235] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.11 | person=--- | F=0.42 L=1.44 R=1.23 | cmd=(+0.00,+0.20,-0.17)
+[person_follower_fusion-3] [INFO] [1798646804.954026360] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.12 | person=--- | F=0.45 L=1.45 R=1.32 | cmd=(+0.00,+0.20,-0.18)
+[person_follower_fusion-3] [INFO] [1798646805.504728831] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.15 | person=--- | F=0.42 L=1.44 R=1.30 | cmd=(+0.00,+0.20,-0.22)
+[person_detector-2] [INFO] [1798646805.552165114] [person_detector]: camera=29.98 FPS | detect=9.99 FPS | persons=2 | source=pi | infer=52.6 ms | age=12.4 ms | e2e=65.1 ms
+[person_follower_fusion-3] [INFO] [1798646806.052240749] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.17 | person=--- | F=0.41 L=1.44 R=1.30 | cmd=(+0.00,+0.20,-0.25)
+[person_follower_fusion-3] [INFO] [1798646806.552238348] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.18 | person=--- | F=0.41 L=1.45 R=1.29 | cmd=(+0.00,+0.20,-0.27)
+[person_follower_fusion-3] [INFO] [1798646807.052340094] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.13 | person=--- | F=0.41 L=1.46 R=1.17 | cmd=(+0.00,+0.20,-0.20)
+[person_follower_fusion-3] [INFO] [1798646807.552862096] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.24 | person=--- | F=0.42 L=1.48 R=1.16 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646808.104038434] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.27 | person=--- | F=0.43 L=1.53 R=1.15 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646808.606927754] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.28 | person=--- | F=0.43 L=1.52 R=1.14 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646809.152482963] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.28 | person=--- | F=0.43 L=1.53 R=1.14 | cmd=(+0.00,+0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646809.703892984] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.15 | person=--- | F=1.24 L=0.18 R=0.92 | cmd=(+0.00,-0.20,-0.22)
+[person_follower_fusion-3] [INFO] [1798646810.205076816] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.17 | person=1.35m | F=1.35 L=2.47 R=0.74 | cmd=(+0.00,+0.00,-0.25)
+[person_detector-2] [INFO] [1798646810.553067206] [person_detector]: camera=30.01 FPS | detect=9.99 FPS | persons=1 | source=pi | infer=52.8 ms | age=12.0 ms | e2e=64.8 ms
+[person_follower_fusion-3] [INFO] [1798646810.752290625] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.16 | person=--- | F=0.40 L=1.44 R=1.26 | cmd=(+0.00,+0.20,-0.24)
+[person_follower_fusion-3] [INFO] [1798646811.304818138] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.13 | person=--- | F=0.40 L=1.40 R=1.34 | cmd=(+0.00,+0.20,-0.19)
+[person_follower_fusion-3] [INFO] [1798646811.852497074] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.12 | person=--- | F=0.41 L=1.38 R=1.37 | cmd=(+0.00,+0.20,-0.18)
+[person_follower_fusion-3] [INFO] [1798646812.404711256] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.12 | person=--- | F=0.46 L=1.34 R=1.37 | cmd=(+0.00,+0.20,-0.18)
+[person_follower_fusion-3] [INFO] [1798646812.904967927] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.12 | person=--- | F=0.52 L=1.32 R=1.42 | cmd=(+0.00,+0.20,-0.19)
+[person_follower_fusion-3] [INFO] [1798646813.452177700] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.14 | person=--- | F=0.44 L=1.33 R=1.33 | cmd=(+0.00,+0.20,-0.21)
+[person_follower_fusion-3] [INFO] [1798646814.004763731] [person_follower_fusion]: AVOID_LEFT     | xerr=+0.13 | person=--- | F=0.40 L=1.30 R=0.98 | cmd=(+0.00,+0.20,-0.19)
+[person_follower_fusion-3] [INFO] [1798646814.552346334] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.13 | person=1.41m | F=1.39 L=0.34 R=0.76 | cmd=(+0.00,+0.00,-0.20)
+[person_follower_fusion-3] [INFO] [1798646815.104211408] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.13 | person=1.41m | F=1.39 L=0.34 R=0.76 | cmd=(+0.00,+0.00,-0.20)
+[person_follower_fusion-3] [INFO] [1798646815.604792114] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.14 | person=1.41m | F=1.39 L=0.34 R=0.76 | cmd=(+0.00,+0.00,-0.21)
+[person_detector-2] [INFO] [1798646815.651203922] [person_detector]: camera=29.98 FPS | detect=10.00 FPS | persons=2 | source=pi | infer=49.9 ms | age=11.6 ms | e2e=61.6 ms
+[person_follower_fusion-3] [INFO] [1798646816.152340476] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.13 | person=1.39m | F=1.37 L=0.34 R=0.76 | cmd=(+0.00,+0.00,-0.20)
+[person_follower_fusion-3] [INFO] [1798646816.652427537] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.12 | person=1.38m | F=1.36 L=0.33 R=0.76 | cmd=(+0.00,+0.00,-0.19)
+[person_follower_fusion-3] [INFO] [1798646817.152548006] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.12 | person=1.38m | F=1.36 L=0.34 R=0.75 | cmd=(+0.00,+0.00,-0.18)
+[person_follower_fusion-3] [INFO] [1798646817.652653789] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.12 | person=1.38m | F=1.36 L=0.34 R=0.75 | cmd=(+0.00,+0.00,-0.19)
+[person_follower_fusion-3] [INFO] [1798646818.152824849] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.15 | person=1.34m | F=1.32 L=0.34 R=0.77 | cmd=(+0.00,+0.00,-0.22)
+[person_follower_fusion-3] [INFO] [1798646818.704874866] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.16 | person=1.33m | F=1.32 L=0.34 R=0.88 | cmd=(+0.00,+0.00,-0.24)
+[person_follower_fusion-3] [INFO] [1798646819.252865522] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.11 | person=1.22m | F=1.20 L=0.37 R=0.96 | cmd=(+0.00,+0.00,-0.16)
+[person_follower_fusion-3] [INFO] [1798646819.804543856] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.30 | person=1.06m | F=1.04 L=0.35 R=0.94 | cmd=(+0.00,+0.00,-0.45)
+[person_follower_fusion-3] [INFO] [1798646820.352453327] [person_follower_fusion]: DISTANCE_OK    | xerr=+0.42 | person=0.89m | F=0.87 L=0.32 R=0.89 | cmd=(+0.00,+0.00,-0.63)
+[person_detector-2] [INFO] [1798646820.753506592] [person_detector]: camera=29.96 FPS | detect=9.99 FPS | persons=2 | source=pi | infer=52.8 ms | age=15.5 ms | e2e=68.3 ms
+[person_follower_fusion-3] [INFO] [1798646820.904614973] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.39 | person=--- | F=0.79 L=0.35 R=1.03 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646821.403834781] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.37 | person=--- | F=0.71 L=3.66 R=1.05 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646821.904712947] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.52 | person=--- | F=0.62 L=3.82 R=1.01 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646822.452119089] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.55 | person=--- | F=0.62 L=3.83 R=0.98 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646823.004203457] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.53 | person=--- | F=0.62 L=3.82 R=0.99 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646823.504579942] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.53 | person=--- | F=0.63 L=3.81 R=1.00 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646824.052261415] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.53 | person=--- | F=0.64 L=1.69 R=1.01 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646824.604699392] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.53 | person=--- | F=0.67 L=1.40 R=1.03 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646825.152321958] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.52 | person=--- | F=0.69 L=1.38 R=1.07 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646825.652328260] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.51 | person=--- | F=0.70 L=1.37 R=1.10 | cmd=(+0.00,-0.20,-0.35)
+[person_detector-2] [INFO] [1798646825.851237755] [person_detector]: camera=29.97 FPS | detect=10.00 FPS | persons=2 | source=pi | infer=52.4 ms | age=15.2 ms | e2e=67.6 ms
+[person_follower_fusion-3] [INFO] [1798646826.204311092] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.51 | person=--- | F=0.69 L=1.35 R=1.06 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646826.704744336] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.50 | person=--- | F=0.68 L=1.20 R=0.94 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646827.252156403] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.50 | person=--- | F=0.85 L=0.63 R=0.66 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646827.804236179] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.60 | person=--- | F=0.39 L=0.87 R=1.46 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646828.303872521] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.60 | person=--- | F=0.43 L=0.75 R=8.00 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646828.852255637] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.51 | person=--- | F=0.36 L=0.29 R=8.00 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646829.404387857] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.77 | person=--- | F=0.30 L=0.13 R=8.00 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646829.952518141] [person_follower_fusion]: AVOID_RIGHT    | xerr=+0.80 | person=--- | F=0.67 L=8.00 R=8.00 | cmd=(+0.00,-0.20,-0.35)
+[person_follower_fusion-3] [INFO] [1798646830.504880674] [person_follower_fusion]: EMERGENCY      | xerr=+0.80 | person=--- | F=0.14 L=0.16 R=0.10 | cmd=(+0.00,+0.00,+0.00)
+[person_detector-2] [INFO] [1798646830.853204229] [person_detector]: camera=30.00 FPS | detect=10.00 FPS | persons=1 | source=pi | infer=53.2 ms | age=14.9 ms | e2e=68.1 ms
+[person_follower_fusion-3] [INFO] [1798646831.052401759] [person_follower_fusion]: EMERGENCY      | xerr=+0.79 | person=--- | F=0.13 L=0.20 R=0.27 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646831.604572960] [person_follower_fusion]: EMERGENCY      | xerr=+0.81 | person=--- | F=0.13 L=0.20 R=0.25 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646832.104077303] [person_follower_fusion]: EMERGENCY      | xerr=+0.72 | person=--- | F=0.13 L=0.20 R=0.27 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646832.652332902] [person_follower_fusion]: EMERGENCY      | xerr=+0.01 | person=--- | F=0.13 L=0.20 R=4.24 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646833.152602924] [person_follower_fusion]: EMERGENCY      | xerr=+0.00 | person=--- | F=0.13 L=0.20 R=4.24 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646833.704976402] [person_follower_fusion]: EMERGENCY      | xerr=-0.00 | person=--- | F=0.13 L=0.20 R=4.23 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646834.252107934] [person_follower_fusion]: EMERGENCY      | xerr=-0.00 | person=--- | F=0.13 L=0.20 R=4.26 | cmd=(+0.00,+0.00,+0.00)
+[person_follower_fusion-3] [INFO] [1798646834.804724076] [person_follower_fusion]: EMERGENCY      | xerr=-0.00 | person=--- | F=0.13 L=0.20 R=4.24 | cmd=(+0.00,+0.00,+0.00)
+^C[WARNING] [launch]: user interrupted with ctrl-c (SIGINT)
+[sllidar_node-1] [INFO] [1798646835.037083192] [sllidar_node]: Stop motor
+[INFO] [person_follower_fusion-3]: process has finished cleanly [pid 20916]
+[person_detector-2] [CAMERA] Stopped
+[INFO] [person_detector-2]: process has finished cleanly [pid 20913]
+[ERROR] [sllidar_node-1]: process[sllidar_node-1] failed to terminate '5' seconds after receiving 'SIGINT', escalating to 'SIGTERM'
+[INFO] [sllidar_node-1]: sending signal 'SIGTERM' to process[sllidar_node-1]
+[INFO] [sllidar_node-1]: process has finished cleanly [pid 20897]

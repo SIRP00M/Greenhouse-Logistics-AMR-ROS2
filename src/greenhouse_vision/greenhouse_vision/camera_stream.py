@@ -12,6 +12,8 @@ Added for production stabilisation (Phase 1.5):
   * frame freshness helper so consumers never process an old image as if it were new
 """
 
+import os
+import struct
 import subprocess
 import threading
 import time
@@ -27,6 +29,12 @@ class CameraState:
     OK = "OK"
     RECOVERING = "RECOVERING"
     FAILED = "FAILED"
+
+
+# V4L2 "auto exposure may lower the frame rate" (UVC webcams) and the ioctls that get / set a control
+EXPOSURE_AUTO_PRIORITY = 0x009A0903
+VIDIOC_G_CTRL = 0xC008561B
+VIDIOC_S_CTRL = 0xC008561C
 
 
 class LatestFrameCamera:
@@ -77,6 +85,9 @@ class LatestFrameCamera:
         self.backend = None
         self.state = CameraState.OPENING
 
+        self.full_frame_rate = False
+        self._saved_priority = None
+
     # ========================================================
     # Camera controls
     # ========================================================
@@ -116,6 +127,36 @@ class LatestFrameCamera:
                 error,
             )
 
+    def _control(self, value=None) -> int:
+        """Read (value=None) or write the exposure priority control. Needs no v4l2-ctl."""
+
+        import fcntl  # Linux only
+
+        fd = os.open(self.device, os.O_RDWR)
+        try:
+            request = VIDIOC_G_CTRL if value is None else VIDIOC_S_CTRL
+            data = struct.pack("Ii", EXPOSURE_AUTO_PRIORITY, value or 0)
+            return struct.unpack("Ii", fcntl.ioctl(fd, request, data))[1]
+        finally:
+            os.close(fd)
+
+    def set_full_frame_rate(self, full: bool) -> None:
+        """True: keep the configured FPS in dim light (darker image). False: put back what was there."""
+
+        if full == self.full_frame_rate:
+            return
+
+        self.full_frame_rate = full
+
+        try:
+            if full:
+                self._saved_priority = self._control()
+                self._control(0)
+            elif self._saved_priority is not None:
+                self._control(self._saved_priority)
+        except (OSError, ImportError) as error:
+            print("[CAMERA WARNING] cannot change the frame rate control:", error)
+
     # ========================================================
     # Open camera
     # ========================================================
@@ -143,6 +184,12 @@ class LatestFrameCamera:
         )
 
         self._disable_dynamic_framerate()
+
+        if self.full_frame_rate:  # reopened while the PC is helping
+            try:
+                self._control(0)
+            except (OSError, ImportError):
+                pass
 
         print("[CAMERA] Trying GStreamer backend...")
 
@@ -426,6 +473,7 @@ class LatestFrameCamera:
             self.thread.join(timeout=2.0)
             self.thread = None
 
+        self.set_full_frame_rate(False)
         self._release_quietly()
 
         print("[CAMERA] Stopped")

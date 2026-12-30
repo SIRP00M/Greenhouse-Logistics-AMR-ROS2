@@ -1,10 +1,13 @@
 """AMR Station: the desktop program on the PC."""
 import sys
 import threading
+import time
+from collections import deque
 
 from PySide6.QtCore import QSettings, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout, QWidget)
+                               QListWidgetItem, QMessageBox, QPushButton, QTabWidget, QVBoxLayout, QWidget)
 
 import client
 import theme
@@ -33,13 +36,22 @@ def field(label, secret=False):
 
 class Station(QWidget):
     finished = Signal(object, object, object)  # (on_success, result, error) from the worker thread
+    frame = Signal(object, object, float, object)  # (jpeg, boxes, infer_ms, follow) from the detection thread
+    camera_message = Signal(str, str)          # (text, level)
+    camera_stopped = Signal()
 
     def __init__(self):
         super().__init__()
         self.settings = QSettings("AMR", "Station")
         self.finished.connect(self.done)
+        self.frame.connect(self.show_frame)
+        self.camera_message.connect(self.say)
+        self.camera_stopped.connect(self.stopped)
+        self.stop_detection = None
+        self.reset_target = threading.Event()
+        self.frame_times = deque(maxlen=30)
         self.setWindowTitle("AMR Station")
-        self.resize(820, 560)
+        self.resize(820, 700)
 
         self.state = QLabel(objectName="state", wordWrap=True)
         theme_button = QPushButton("สลับธีม")
@@ -80,9 +92,25 @@ class Station(QWidget):
         right = panel("WI-FI ของหุ่น", scan, self.networks, ssid_box, password_box, buttons)
         self.actions = [connect, scan, join, hotspot]
 
+        self.detect_button = QPushButton("เริ่มตรวจจับคนบนคอมนี้", objectName="primary")
+        self.detect_button.clicked.connect(self.toggle_detection)
+        self.video = QLabel("ยังไม่มีภาพ", alignment=Qt.AlignCenter)
+        self.video.setMinimumSize(400, 260)
+        self.detection_info = QLabel("หยุดอยู่ — หุ่นตรวจจับเองบน Pi", wordWrap=True)
+        self.follow_action = QLabel("—", objectName="title", wordWrap=True)
+        self.follow_info = QLabel("ยังไม่มีข้อมูลจากโหมดตามคน", wordWrap=True)
+        relock = QPushButton("ล็อกคนใหม่")
+        relock.clicked.connect(self.reset_target.set)
+        camera = panel("กล้องและ YOLO", self.video, self.detection_info,
+                       QLabel("โหมดตามคนสั่งให้หุ่น", objectName="heading"),
+                       self.follow_action, self.follow_info, relock, self.detect_button)
+        tabs = QTabWidget()
+        tabs.addTab(right, "Wi-Fi")
+        tabs.addTab(camera, "กล้อง / YOLO")
+
         body = QHBoxLayout()
         body.addLayout(left, 2)
-        body.addWidget(right, 3)
+        body.addWidget(tabs, 3)
         root = QVBoxLayout(self)
         root.addLayout(header)
         root.addWidget(self.state)
@@ -151,6 +179,77 @@ class Station(QWidget):
             item.setData(Qt.UserRole, n["ssid"])
             self.networks.addItem(item)
         self.say(f"พบ {len(found)} เครือข่าย", "ok")
+
+    def toggle_detection(self):
+        if self.stop_detection:
+            self.stop_detection.set()
+            self.detect_button.setEnabled(False)
+            return
+        self.stop_detection = stop = threading.Event()
+        self.frame_times.clear()
+        self.detect_button.setText("หยุด")
+        self.say("กำลังโหลดโมเดล YOLO...", "warn")
+        host, token = self.host.text().strip(), self.token.text()
+
+        def work():
+            try:
+                import yolo  # slow to import and optional: the network page works without it
+                client.run_detection(host, token, yolo.load(), self.frame.emit,
+                                     lambda text: self.camera_message.emit(text, "error"), stop,
+                                     self.reset_target)
+            except Exception as e:
+                self.camera_message.emit("ตรวจจับไม่ได้: " + str(e), "error")
+            self.camera_stopped.emit()
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_frame(self, jpeg, boxes, infer_ms, follow):
+        if self.stop_detection is None or self.stop_detection.is_set():
+            return
+        image = QImage.fromData(jpeg)
+        painter = QPainter(image)
+        painter.setPen(QPen(QColor(theme.THEMES[self.theme]["ok"]), 3))
+        for x1, y1, x2, y2, confidence in boxes:
+            painter.drawRect(int(x1), int(y1), int(x2 - x1), int(y2 - y1))
+            painter.drawText(int(x1) + 4, int(y1) + 16, f"{confidence:.0%}")
+        if "target" in follow:  # the person the robot follows
+            x1, y1, x2, y2 = follow["target"]
+            painter.setPen(QPen(QColor("#ffb000"), 6))
+            painter.drawRect(x1, y1, x2 - x1, y2 - y1)
+            painter.drawText(x1 + 8, y1 + 34, "เป้าหมาย")
+        painter.end()
+        self.video.setPixmap(QPixmap.fromImage(image).scaled(
+            self.video.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.frame_times.append(time.monotonic())
+        span = self.frame_times[-1] - self.frame_times[0]
+        fps = (len(self.frame_times) - 1) / span if span > 0 else 0.0
+        self.detection_info.setText(f"คอมตรวจจับอยู่ • {fps:.0f} FPS • พบ {len(boxes)} คน • YOLO {infer_ms:.0f} ms")
+        self.show_follow(follow)
+        if self.state.property("level") != "ok":
+            self.say("รับภาพจากหุ่นแล้ว", "ok")
+
+    def show_follow(self, follow):
+        command = follow.get("cmd")
+        if command is None and "state" not in follow:
+            self.follow_action.setText("—")
+            self.follow_info.setText("ยังไม่มีข้อมูลจากโหมดตามคน")
+            return
+        vx, vy, wz = command or (0.0, 0.0, 0.0)
+        self.follow_action.setText(client.describe_command(vx, vy, wz) if command else "—")
+        distance = follow.get("distance", 0.0)
+        lock = {"yes": "ล็อกคนแล้ว", "no": "ยังไม่ล็อก"}.get(follow.get("locked"), "-")
+        self.follow_info.setText(
+            f"{lock}  •  "
+            f"สถานะ {follow.get('state', '-')}  •  ระยะ {f'{distance:.2f} ม.' if distance > 0 else '-'}\n"
+            f"หน้า {vx:+.2f} ม./ว.  ข้าง {vy:+.2f} ม./ว.  หมุน {wz:+.2f} rad/s")
+
+    def stopped(self):
+        self.stop_detection = None
+        self.detect_button.setEnabled(True)
+        self.detect_button.setText("เริ่มตรวจจับคนบนคอมนี้")
+        self.video.setText("ยังไม่มีภาพ")
+        self.show_follow({})
+        self.detection_info.setText("หยุดอยู่ — หุ่นตรวจจับเองบน Pi")
 
     def confirm(self, text):
         return QMessageBox.question(self, "ยืนยันการเปลี่ยนเครือข่าย", text) == QMessageBox.Yes

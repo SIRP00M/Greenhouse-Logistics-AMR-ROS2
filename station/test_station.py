@@ -1,12 +1,17 @@
 """python -m unittest discover station   (uses a fake nmcli; touches no real network)"""
 import json
+import sys
 import threading
 import time
 import unittest
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import client
 import pi_agent
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/greenhouse_vision/greenhouse_vision"))
+from remote_link import RemoteLink  # noqa: E402  (the robot side of PC detection)
 
 
 class Fake:
@@ -85,6 +90,30 @@ class StationTest(unittest.TestCase):
         self.assertEqual(pi_agent.last_switch["state"], "failed")
         self.assertIn(("nmcli", "connection", "delete", "id", "new"), fake.calls)
         self.assertEqual(fake.calls[-1], ("nmcli", "--wait", "30", "connection", "up", "home"))
+
+    def test_pc_detection_reaches_the_robot(self):
+        class Image:
+            shape = (480, 640, 3)
+
+        link = RemoteLink("secret123", lambda: (1, time.perf_counter(), Image()), lambda image: b"jpg",
+                          status=lambda: {"state": "FOLLOW", "cmd": [0.2, 0.0, -0.3]})
+        client.DETECT_PORT = link.start(0)
+        stop, errors, seen = threading.Event(), [], {}
+
+        def on_frame(jpeg, boxes, infer_ms, follow):
+            seen.update(follow)
+            if link.result:  # the second request has delivered the first answer
+                stop.set()
+
+        try:
+            threading.Timer(5, stop.set).start()
+            client.run_detection("127.0.0.1", "secret123", lambda jpeg: ([[1, 2, 3, 4, 0.9]], 5.0),
+                                 on_frame, errors.append, stop)
+            self.assertEqual(errors, [])
+            self.assertEqual(client.describe_command(*seen["cmd"]), "เดินหน้า + เลี้ยวขวา")
+            self.assertEqual(link.result["boxes"], [[1, 2, 3, 4, 0.9]])
+        finally:
+            link.stop()
 
 
 if __name__ == "__main__":
