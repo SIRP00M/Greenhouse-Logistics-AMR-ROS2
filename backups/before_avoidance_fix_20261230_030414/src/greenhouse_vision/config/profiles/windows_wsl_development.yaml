@@ -1,0 +1,6 @@
+# Windows 10 + WSL2 development (x86-64). Timings from this profile are PC numbers, never Pi 5 numbers.
+person_detector:
+  ros__parameters:
+    warmup_runs: 10
+    inference_threads: 0         # library default
+    log_interval_sec: 2.0

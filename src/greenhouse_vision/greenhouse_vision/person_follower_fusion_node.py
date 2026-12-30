@@ -703,7 +703,23 @@ class PersonFollowerFusion(Node):
 
         if self.avoid_direction != 0:
 
+            target_clear = (
+                left_clear
+                if self.avoid_direction > 0
+                else right_clear
+            )
+
             if (
+                target_clear < self.emergency_stop
+                and front >= self.avoid_trigger
+            ):
+
+                # That side is used up and the way ahead is open: choose again below.
+                # With the front still blocked the direction is kept, so do_avoidance()
+                # holds a stop instead of sweeping from wall to wall.
+                self.avoid_direction = 0
+
+            elif (
                 front > self.avoid_release
                 and left > self.side_trigger
                 and right > self.side_trigger
@@ -764,8 +780,6 @@ class PersonFollowerFusion(Node):
         if self.avoid_direction == 0:
             return False
 
-        front = obs["front"]
-
         left_clear = (
             obs["left_clearance"]
         )
@@ -781,14 +795,9 @@ class PersonFollowerFusion(Node):
             else right_clear
         )
 
-        # If everything is packed around us,
-        # don't blindly ram sideways.
+        # Never strafe into something, whatever the front looks like.
 
-        if (
-            front < self.emergency_stop
-            and desired_clearance
-            < self.emergency_stop
-        ):
+        if desired_clearance < self.emergency_stop:
 
             self.stop()
 
@@ -896,8 +905,27 @@ class PersonFollowerFusion(Node):
 
         # ----------------------------------------------------
         # If too close to one side while searching,
-        # strafe away before rotating.
+        # strafe away before rotating, but never into the other side.
         # ----------------------------------------------------
+
+        if (
+            (
+                obs["left"] < self.emergency_stop
+                and obs["right_clearance"] < self.emergency_stop
+            )
+            or (
+                obs["right"] < self.emergency_stop
+                and obs["left_clearance"] < self.emergency_stop
+            )
+        ):
+
+            self.stop()
+
+            self.publish_state(
+                "EMERGENCY_STOP"
+            )
+
+            return
 
         if obs["left"] < self.emergency_stop:
 
@@ -1155,15 +1183,6 @@ class PersonFollowerFusion(Node):
         obs = self.obstacle_distances()
 
         # ====================================================
-        # UPDATE LOCAL AVOIDANCE
-        # ====================================================
-
-        self.update_avoidance(obs)
-
-        if self.do_avoidance(obs):
-            return
-
-        # ====================================================
         # CAMERA TARGET VALID?
         # ====================================================
 
@@ -1174,10 +1193,35 @@ class PersonFollowerFusion(Node):
             <= self.detection_timeout
         )
 
-        person_visible = (
-            camera_alive
-            and self.person_detected
+        if not camera_alive:
+            # Do not steer by an old detection.
+            self.person_detected = False
+
+        person_visible = self.person_detected
+
+        # ====================================================
+        # UPDATE LOCAL AVOIDANCE
+        #
+        # Only while following or searching: without a person
+        # the robot has no reason to move at all.
+        # ====================================================
+
+        searching = (
+            self.last_person_seen_time > 0.0
+            and
+            now - self.last_person_seen_time
+            <= self.search_timeout
         )
+
+        if person_visible or searching:
+
+            self.update_avoidance(obs)
+
+            if self.do_avoidance(obs):
+                return
+
+        else:
+            self.avoid_direction = 0
 
         # ====================================================
         # PERSON VISIBLE

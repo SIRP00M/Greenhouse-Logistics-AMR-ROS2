@@ -12,6 +12,7 @@ from launch.actions import (
     DeclareLaunchArgument,
     EmitEvent,
     IncludeLaunchDescription,
+    OpaqueFunction,
     RegisterEventHandler,
     SetEnvironmentVariable,
     TimerAction,
@@ -24,9 +25,22 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, Text
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
+from greenhouse_vision.devices import AUTO, find_lidar
+
 
 def _arg(name, default, description):
     return DeclareLaunchArgument(name, default_value=default, description=description)
+
+
+def _lidar_driver(context):
+    # Headless driver: sllidar_c1_launch.py (the view_* variants start RViz)
+    port = LaunchConfiguration("lidar_port").perform(context)
+    return [IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            PathJoinSubstitution([FindPackageShare("sllidar_ros2"), "launch", "sllidar_c1_launch.py"])
+        ),
+        launch_arguments={"serial_port": find_lidar() if port == AUTO else port}.items(),
+    )]
 
 
 def generate_launch_description():
@@ -34,8 +48,8 @@ def generate_launch_description():
     arguments = [
         _arg("profile", "pi5_standalone",
              "Runtime profile: pi5_standalone | windows_wsl_development | simulation"),
-        _arg("camera_device", "/dev/video0", "Camera device (laptop C922 was /dev/video2; Pi 5 usually /dev/video0)"),
-        _arg("lidar_port", "/dev/ttyUSB0", "RPLIDAR serial port"),
+        _arg("camera_device", "auto", "Camera device; auto = first USB camera on any port"),
+        _arg("lidar_port", "auto", "RPLIDAR serial port; auto = found by USB id on any port"),
         _arg("pico_port", "/dev/ttyACM0", "Pico serial port"),
         _arg("model_path", "", "NCNN model directory; empty = auto-resolve"),
         _arg("target_distance", "1.5", "Desired following distance in meters"),
@@ -70,12 +84,8 @@ def generate_launch_description():
         SetEnvironmentVariable("OMP_WAIT_POLICY", "PASSIVE"),
     ]
 
-    # --- Headless LiDAR driver: sllidar_c1_launch.py (the view_* variants start RViz)
-    lidar_launch = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            PathJoinSubstitution([FindPackageShare("sllidar_ros2"), "launch", "sllidar_c1_launch.py"])
-        ),
-        launch_arguments={"serial_port": LaunchConfiguration("lidar_port")}.items(),
+    lidar_launch = OpaqueFunction(
+        function=_lidar_driver,
         condition=IfCondition(LaunchConfiguration("lidar_driver")),
     )
 

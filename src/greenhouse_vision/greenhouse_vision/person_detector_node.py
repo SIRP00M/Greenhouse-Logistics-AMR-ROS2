@@ -77,7 +77,8 @@ class PersonDetectorNode(Node):
 
         # Empty = auto-resolve (see resolve_model_path); set explicitly to override.
         self.declare_parameter("model_path", "")
-        self.declare_parameter("device", "/dev/video0")
+        # "auto" = the first USB camera, whatever port it is plugged into
+        self.declare_parameter("device", "auto")
         self.declare_parameter("width", 640)
         self.declare_parameter("height", 480)
         self.declare_parameter("camera_fps", 30)
@@ -319,7 +320,7 @@ class PersonDetectorNode(Node):
 
         status = DiagnosticStatus()
         status.name = "person_detector/camera"
-        status.hardware_id = self.device
+        status.hardware_id = self.camera.device
 
         if camera["state"] == CameraState.OK and camera["frame_age_s"] < 1.0:
             status.level = DiagnosticStatus.OK

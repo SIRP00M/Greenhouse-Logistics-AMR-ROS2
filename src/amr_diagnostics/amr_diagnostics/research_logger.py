@@ -36,6 +36,9 @@ PROVENANCE = {
 }
 
 
+def log_root(configured):
+    """Log directory; empty (the launch default) means ~/amr_logs, never the current directory."""
+    return pathlib.Path(configured or "~/amr_logs").expanduser()
 
 
 class ResearchLogger(Node):
@@ -43,7 +46,7 @@ class ResearchLogger(Node):
     def __init__(self):
         super().__init__("research_logger")
 
-        self.declare_parameter("output_dir", str(pathlib.Path.home() / "amr_logs"))
+        self.declare_parameter("output_dir", "")
         self.declare_parameter("run_label", "run")
         self.declare_parameter("result_class", "bench")
         self.declare_parameter("hardware_confirmed", False)
@@ -65,9 +68,9 @@ class ResearchLogger(Node):
         label = str(self.get_parameter("run_label").value)
         started = datetime.datetime.now(datetime.timezone.utc)
         self.run_id = started.strftime("%Y%m%dT%H%M%SZ") + "_" + label
-        self.run_dir = pathlib.Path(
+        self.run_dir = log_root(
             str(self.get_parameter("output_dir").value)
-        ).expanduser() / result_class / self.run_id
+        ) / result_class / self.run_id
 
         self.writer = BoundedCsvWriter(
             str(self.run_dir),

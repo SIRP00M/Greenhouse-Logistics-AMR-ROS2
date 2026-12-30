@@ -3,6 +3,9 @@
 [Unit]
 Description=Greenhouse AMR (headless, pi5_standalone)
 After=network.target
+# Never restart-loop a robot: after 3 failed starts in 2 minutes stay down for a human
+StartLimitIntervalSec=120
+StartLimitBurst=3
 
 [Service]
 Type=simple
@@ -17,11 +20,10 @@ ExecStart=/bin/bash -c '. "$AMR_REPO/scripts/amr_env.sh" && exec ros2 launch gre
 # SIGINT first: launch relays it and every node publishes its zero command / STOP before exiting
 KillSignal=SIGINT
 TimeoutStopSec=15
+# Covers a launch that fails to start. When a node exits, launch shuts everything down and returns 0, so the
+# robot stays stopped until a human restarts it.
 Restart=on-failure
 RestartSec=5
-# Never restart-loop a robot: after 3 failures in 2 minutes stay down for a human
-StartLimitIntervalSec=120
-StartLimitBurst=3
 
 [Install]
 WantedBy=multi-user.target

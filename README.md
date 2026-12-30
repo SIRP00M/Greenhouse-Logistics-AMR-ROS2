@@ -43,6 +43,7 @@ testbench/tools/colcon_test.sh && testbench/run_tests.sh
 ```
 If `~/amr_venv` already exists and is refused, install into a new path: `AMR_VENV=$HOME/amr_venv_pi5 deploy/pi5/install.sh --apply --with-tests` and `export` it afterwards.
 The service is only touched with `--with-service` (installed, never enabled/started). The 2D.2 hardening is validated on the PC only; **Pi validation is PENDING**.
+The camera and the LiDAR are found automatically on any USB port (`camera_device` / `lidar_port` = `auto`); pass a path to override. The Pico is still `pico_port:=/dev/ttyACM0`.
 Python environment policy, profiles and migration: `docs/DEPENDENCIES.md`.
 See `docs/WORKFLOW.md` for the PC/Pi development workflow and `docs/KNOWN_ISSUES.md` for open items.
 

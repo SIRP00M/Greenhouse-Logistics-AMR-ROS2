@@ -14,7 +14,7 @@ def start(request, **env):
     e = dict(os.environ, **{k: str(v) for k, v in env.items()})
     os.environ.update({k: str(v) for k, v in env.items()})
     return Proc([sys.executable, "-m", "amr_testbench.detector_harness", "--ros-args", "-p", f"model_path:={REPO}/yolo11n_ncnn_model",
-                 "-p", "warmup_runs:=3"], LOGDIR / f"det_{request.node.name}.log")
+                 "-p", "warmup_runs:=3", "-p", "device:=/dev/video0"], LOGDIR / f"det_{request.node.name}.log")
 
 
 def test_detects_person_in_replayed_frames_and_reports_metrics(request):
@@ -85,7 +85,7 @@ def test_camera_failure_exits_when_configured(request):
     e = dict(AMR_REPLAY_SOURCE=BUS, AMR_REPLAY_DEAD_AFTER_S=10)
     os.environ.update({k: str(v) for k, v in e.items()})
     p = Proc([sys.executable, "-m", "amr_testbench.detector_harness", "--ros-args", "-p", f"model_path:={REPO}/yolo11n_ncnn_model",
-              "-p", "warmup_runs:=3", "-p", "exit_on_camera_failure:=true", "-p", "camera_max_recovery_attempts:=2",
+              "-p", "warmup_runs:=3", "-p", "device:=/dev/video0", "-p", "exit_on_camera_failure:=true", "-p", "camera_max_recovery_attempts:=2",
               "-p", "camera_retry_initial_s:=0.3", "-p", "camera_retry_max_s:=0.5"], LOGDIR / f"det_{request.node.name}.log")
     try:
         assert wait_for(lambda: not p.alive(), 90), "node did not exit after exhausting its recovery attempts"

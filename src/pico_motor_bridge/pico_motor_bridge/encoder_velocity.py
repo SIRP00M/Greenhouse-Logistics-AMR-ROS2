@@ -32,6 +32,10 @@ class EncoderVelocity(Node):
             .double_value
         )
 
+        # Same guard as mecanum_odometry (0 = disabled): a bigger jump is a Pico reset, not motion.
+        self.declare_parameter('max_delta_ticks', 1000)
+        self.max_delta_ticks = int(self.get_parameter('max_delta_ticks').value)
+
         # ====================================================
         # STATE
         # ====================================================
@@ -98,6 +102,11 @@ class EncoderVelocity(Node):
             current_ticks[i] - self.last_ticks[i]
             for i in range(4)
         ]
+
+        if 0 < self.max_delta_ticks < max(abs(delta) for delta in delta_ticks):
+            self.last_ticks = current_ticks
+            self.last_time = current_time
+            return
 
         # ====================================================
         # REVOLUTIONS / SECOND

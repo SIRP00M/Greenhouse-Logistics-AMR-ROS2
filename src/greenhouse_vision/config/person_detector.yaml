@@ -2,7 +2,7 @@ person_detector:
   ros__parameters:
     # model_path left unset: auto-resolved (param -> $AMR_MODEL_PATH -> repo checkout -> ~/amr_models)
 
-    device: /dev/video0
+    device: auto
     width: 640
     height: 480
     camera_fps: 30

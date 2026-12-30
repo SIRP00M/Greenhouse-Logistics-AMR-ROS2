@@ -86,8 +86,9 @@ class MecanumOdometry(Node):
 
         # Largest plausible tick change between two messages (0 = disabled). A bigger jump means the
         # Pico rebooted / ENC_RESET happened / messages were lost: re-baseline instead of integrating
-        # a phantom pose jump. Not a calibration value.
-        self.declare_parameter("max_delta_ticks", 5000)
+        # a phantom pose jump. Not a calibration value: full speed is ~140 ticks per 50 ms message.
+        # shortcut: a reset within the first 1000 ticks (~0.18 m) still jumps, use a Pico boot id to close it.
+        self.declare_parameter("max_delta_ticks", 1000)
 
         self.declare_parameter(
             "ticks_topic",

@@ -19,6 +19,8 @@ from collections import deque
 
 import cv2
 
+from .devices import AUTO, find_camera
+
 
 class CameraState:
     OPENING = "OPENING"
@@ -31,7 +33,7 @@ class LatestFrameCamera:
 
     def __init__(
         self,
-        device: str = "/dev/video0",
+        device: str = AUTO,
         width: int = 640,
         height: int = 480,
         fps: int = 30,
@@ -41,6 +43,7 @@ class LatestFrameCamera:
         max_recovery_attempts: int = 0,
     ) -> None:
 
+        self.configured_device = device
         self.device = device
         self.width = width
         self.height = height
@@ -51,21 +54,6 @@ class LatestFrameCamera:
         self.retry_max_s = float(retry_max_s)
         # 0 = keep retrying forever (with back-off); >0 = give up after N consecutive attempts
         self.max_recovery_attempts = int(max_recovery_attempts)
-
-        # GStreamer pipeline (used only when OpenCV was built with GStreamer)
-        self.pipeline = (
-            f"v4l2src device={self.device} ! "
-            f"image/jpeg,width={self.width},height={self.height},"
-            f"framerate={self.fps}/1 ! "
-            "queue max-size-buffers=2 max-size-bytes=0 "
-            "max-size-time=0 leaky=downstream ! "
-            "jpegdec ! "
-            "videoconvert ! "
-            "video/x-raw,format=BGR ! "
-            "queue max-size-buffers=1 max-size-bytes=0 "
-            "max-size-time=0 leaky=downstream ! "
-            "appsink drop=true max-buffers=1 sync=false"
-        )
 
         self.cap = None
         self.thread = None
@@ -134,6 +122,25 @@ class LatestFrameCamera:
 
     def _open(self) -> None:
         """Open the capture device. Raises RuntimeError if it cannot be opened."""
+
+        # Searched on every (re)open: the camera may come back on another port
+        if self.configured_device == AUTO:
+            self.device = find_camera()
+
+        # GStreamer pipeline (used only when OpenCV was built with GStreamer)
+        self.pipeline = (
+            f"v4l2src device={self.device} ! "
+            f"image/jpeg,width={self.width},height={self.height},"
+            f"framerate={self.fps}/1 ! "
+            "queue max-size-buffers=2 max-size-bytes=0 "
+            "max-size-time=0 leaky=downstream ! "
+            "jpegdec ! "
+            "videoconvert ! "
+            "video/x-raw,format=BGR ! "
+            "queue max-size-buffers=1 max-size-bytes=0 "
+            "max-size-time=0 leaky=downstream ! "
+            "appsink drop=true max-buffers=1 sync=false"
+        )
 
         self._disable_dynamic_framerate()
 

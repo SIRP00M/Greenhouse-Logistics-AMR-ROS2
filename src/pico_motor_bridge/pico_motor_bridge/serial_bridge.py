@@ -16,6 +16,7 @@ Host-side responsibilities (independent of the Pico firmware's own timeouts):
 Firmware-side safety (AUTO/RC timeouts, FAILSAFE, stop_all) is separate and is NOT validated here.
 """
 
+import math
 import time
 
 import serial
@@ -160,6 +161,13 @@ class PicoMotorBridge(Node):
     # ========================================================
 
     def cmd_callback(self, msg):
+        if not all(map(math.isfinite, (msg.linear.x, msg.linear.y, msg.angular.z))):
+            # clamp() would turn NaN into full speed
+            self.get_logger().error(
+                "Non-finite /cmd_vel; stopping", throttle_duration_sec=2.0
+            )
+            msg = Twist()
+
         self.latest_cmd = msg
         self.last_cmd_time = time.monotonic()
 

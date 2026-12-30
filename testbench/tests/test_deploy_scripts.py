@@ -108,6 +108,13 @@ def test_rendered_service_has_no_fixed_user_or_parent_dir():
     assert "@AMR_" not in out and "amr_ws" not in out
 
 
+def test_restart_limit_is_in_the_unit_section():
+    """systemd ignores StartLimitIntervalSec in [Service]; the robot would then restart-loop forever."""
+    unit, service = (SCRIPTS / "amr.service.in").read_text().split("[Service]")
+    assert "\nStartLimitIntervalSec=120\n" in unit and "\nStartLimitBurst=3\n" in unit
+    assert "\nStartLimit" not in service
+
+
 def test_install_plan_is_side_effect_free_and_portable(tmp_path):
     from deploy_helpers import FakeHost                         # fake aarch64 Ubuntu 24.04 host: the installer refuses every other platform
     h = FakeHost(tmp_path)
