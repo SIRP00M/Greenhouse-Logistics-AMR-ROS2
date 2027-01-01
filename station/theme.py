@@ -28,7 +28,7 @@ QFrame#rule {{ background: {line}; border: none; max-height: 1px; min-height: 1p
 
 QLabel#brand {{ font-size: 17px; font-weight: 700; }}
 QLabel#heading {{ color: {muted}; font-size: 12px; font-weight: 600; }}
-QLabel#headline {{ font-size: 24px; font-weight: 600; }}
+QLabel#title {{ font-family: {mono}; font-size: 34px; font-weight: 700; }}
 QLabel#muted {{ color: {muted}; font-size: 12px; }}
 QLabel#value {{ font-family: {mono}; font-size: 15px; }}
 QLabel#figure {{ font-family: {mono}; font-size: 24px; }}
@@ -57,6 +57,9 @@ QPushButton#drawer {{ background: transparent; border: none; text-align: left; f
 QLineEdit, QListWidget {{ background: {field}; border: 1px solid {line}; padding: 5px;
                           selection-background-color: {accent}; selection-color: {accent_text}; }}
 QLineEdit:focus, QListWidget:focus {{ border-color: {accent}; }}
+QLineEdit#cockpit {{ font-family: {mono}; font-size: 16px; padding: 9px 10px; border-left: 3px solid {edge}; }}
+QLineEdit#cockpit:focus {{ border-color: {accent}; }}
+QPushButton#engage {{ font-size: 17px; font-weight: 700; min-height: 34px; }}
 QListWidget::item {{ padding: 2px 4px; }}
 QListWidget::item:selected {{ background: {raised}; color: {text}; border-left: 2px solid {accent}; }}
 QListWidget#log {{ font-family: {mono}; font-size: 12px; }}

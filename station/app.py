@@ -20,7 +20,7 @@ import client
 import pages
 import theme
 from status import ERROR, FOLLOW_STATES, FRAME, LEVEL, LIVE, MAP, OFFLINE, PING, STALE, UNAVAILABLE, freshness
-from widgets import EventDrawer, StatusTag, label, restyle
+from widgets import Banner, EventDrawer, StatusTag, Transition, label, restyle
 
 MAP_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "maps")
 # Navigation bar, in order. A module is one line here plus its page class.
@@ -79,7 +79,7 @@ class Station(QWidget):
         self.network = pages.NetworkPage()
         self.preferences = pages.SettingsPage(MAP_FOLDER)
 
-        bar = QFrame(objectName="bar")
+        bar = self.bar = QFrame(objectName="bar")
         header = QHBoxLayout(bar)
         header.setContentsMargins(12, 0, 12, 0)
         header.setSpacing(2)
@@ -115,13 +115,15 @@ class Station(QWidget):
         root.setSpacing(0)
         root.addWidget(bar)
         root.addLayout(body, 1)
+        self.wipe = Transition(self.pages)   # between modules
+        self.fade = Transition(self)         # between themes
+        self.banner = Banner(self.pages)     # announcements
 
         c, m, n = self.connection, self.monitor, self.network
         c.host.setText(self.settings.value("host", "poom.local"))
         c.connect_button.clicked.connect(self.connect_robot)
         c.host.returnPressed.connect(self.connect_robot)
         c.token.returnPressed.connect(self.connect_robot)
-        c.disconnect_button.clicked.connect(self.leave)
         c.theme_button.clicked.connect(self.toggle_theme)
         self.preferences.theme_button.clicked.connect(self.toggle_theme)
         m.sensors_button.clicked.connect(self.toggle_sensors)
@@ -145,7 +147,11 @@ class Station(QWidget):
     def open_page(self, key):
         if key in ("mapping", "navigation"):
             self.list_maps()
+        step = self.pages.indexOf(self.page(key)) - self.pages.currentIndex()
+        if step:
+            self.wipe.play(1 if step > 0 else -1)
         self.pages.setCurrentWidget(self.page(key))
+        self.wipe.raise_()  # the stack has just raised the new page over it
         self.tabs[key].setChecked(True)
 
     def current(self):
@@ -161,6 +167,9 @@ class Station(QWidget):
         self.update()
 
     def toggle_theme(self):
+        self.wipe.animation.stop()
+        self.wipe.hide()
+        self.fade.play()
         self.apply_theme("light" if self.theme == "dark" else "dark")
         self.settings.setValue("theme", self.theme)
 
@@ -215,9 +224,13 @@ class Station(QWidget):
             self.ping_at, self.sensors = time.monotonic(), status.get("sensors")
             self.show_status(status)
             self.report("SUCCESS", self.tr("เชื่อมต่อกับหุ่นแล้ว"))
+            self.tick()  # the bars appear before the page transition is drawn
             if status["switch"]["state"] == "failed":
                 self.report("WARNING", self.tr("การเปลี่ยนเครือข่ายครั้งล่าสุดไม่สำเร็จ: ") + status["switch"]["message"])
             self.open_page("monitor")
+            self.banner.play("CONNECTED", (
+                ("UNIT", host), ("ROBOT SERVICE", "OK"), ("NETWORK", status["connection"] or "NONE"),
+                ("CAMERA + LiDAR", "ON" if status.get("sensors") else "OFF")))
 
         self.request(self.tr("กำลังเชื่อมต่อ..."), "/api/status", connected, to=(host, token))
 
@@ -309,9 +322,9 @@ class Station(QWidget):
         self.session = None
         self.robot_name.setText("")
         self.forget_data()
+        self.tick()  # the bars leave before the page transition is drawn
         self.open_page("connection")
         self.report("INFO", self.tr("ตัดการเชื่อมต่อแล้ว"))
-        self.tick()
 
     # ---------------------------------------------------------------- sensors and detection
     def toggle_sensors(self):
@@ -399,7 +412,9 @@ class Station(QWidget):
         self.frame_at, self.follow = now, follow
         self.frame_times.append(now)
         self.infer_ms, self.people = infer_ms, len(boxes)
-        self.monitor.camera.show_frame(QImage.fromData(jpeg), boxes, follow.get("target"))
+        state = follow.get("state")
+        self.monitor.camera.show_frame(QImage.fromData(jpeg), boxes, follow.get("target"),
+                                       FOLLOW_STATES.get(state, state), follow.get("distance"))
         self.monitor.camera.set_stale("")
         if follow.get("scan"):
             self.scan_at = now
@@ -668,7 +683,9 @@ class Station(QWidget):
         ready = bool(self.session) and robot == LIVE and not self.pending
         detecting = self.stop_detection is not None
         self.connection.connect_button.setEnabled(not self.session and not self.pending)
-        self.connection.disconnect_button.setVisible(bool(self.session))
+        self.connection.hangar.set_state(
+            "linking" if self.pending and not self.session else
+            "failed" if self.connection.message.property("level") == "error" else "standby")
         self.connection.host.setEnabled(not self.session)
         self.connection.token.setEnabled(not self.session)
         m.sensors_button.set_label(self.tr("ปิดกล้อง + LiDAR") if self.sensors else self.tr("เปิดกล้อง + LiDAR"),
@@ -683,6 +700,9 @@ class Station(QWidget):
         self.mapping.start_button.setEnabled(ready)
         self.mapping.stop_button.setEnabled(ready and self.mapping_on)
         self.mapping.save_button.setEnabled(self.mapping.map.meta is not None)
+        for part in (self.bar, self.notice, self.drawer):  # logged out, there is only the login page
+            part.setVisible(bool(self.session))
+        self.tabs["connection"].setVisible(not self.session)
         for key, _, needs_robot in MODULES:
             self.tabs[key].setEnabled(bool(self.session) or not needs_robot)
 

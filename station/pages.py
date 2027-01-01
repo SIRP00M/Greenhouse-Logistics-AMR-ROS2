@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QScrollArea,
                                QVBoxLayout, QWidget)
 
-from widgets import (Blueprint, Button, CameraView, MapView, Panel, Radar, Readout, SignedBar, StatusTag,
+from widgets import (Blueprint, Button, CameraView, Hazard, MapView, Panel, Radar, Readout, SignedBar, StatusTag,
                      label, rule)
 
 
@@ -51,31 +51,32 @@ class ConnectionPage(Page):
         super().__init__()
         self.host = field(self.tr("ชื่อหรือ IP ของหุ่น"))
         self.token = field(self.tr("รหัสจับคู่"), secret=True)
+        for edit in (self.host, self.token):
+            edit.setObjectName("cockpit")
         self.connect_button = Button(self.tr("เชื่อมต่อ"), primary=True)
-        self.disconnect_button = Button(self.tr("ตัดการเชื่อมต่อ"))
+        self.connect_button.setObjectName("engage")
         self.theme_button = Button(self.tr("สลับธีม"))
         self.message = label("", "muted", wordWrap=True)
         self.tag = StatusTag("ROBOT")
-        form = Panel(None, label("AMR STATION", "headline"),
+        form = Panel(None, Hazard(), label("AMR STATION", "title"),
                      label(self.tr("สถานีควบคุมและตรวจสอบหุ่นยนต์โรงเรือน"), "muted", wordWrap=True), rule(),
                      label(self.tr("ชื่อหรือ IP ของหุ่น"), "heading"), self.host,
                      label(self.tr("รหัสจับคู่"), "heading"), self.token,
-                     self.connect_button, self.disconnect_button, rule(),
+                     self.connect_button, rule(),
                      row(self.tag, stretch=True), self.message, row(self.theme_button, stretch=True))
-        form.box.setContentsMargins(24, 20, 24, 20)
-        form.box.setSpacing(8)
-        form.setFixedWidth(380)
+        form.box.setContentsMargins(28, 20, 28, 22)
+        form.box.setSpacing(10)
+        form.setFixedWidth(420)
         column = QVBoxLayout()
         column.addStretch()
         column.addWidget(form)
         column.addStretch()
-        art = Panel(None, Blueprint())
+        self.hangar = Blueprint()
+        art = Panel(None, self.hangar)
         art.box.setStretch(0, 1)
         layout = QHBoxLayout()
-        layout.addStretch()
         layout.addLayout(column)
-        layout.addWidget(art, 2)
-        layout.addStretch()
+        layout.addWidget(art, 1)
         self.box.addLayout(layout, 1)
 
 

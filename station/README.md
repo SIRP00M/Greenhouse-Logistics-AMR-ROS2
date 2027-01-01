@@ -10,7 +10,7 @@
 
 ครั้งแรก: `python -m pip install -r station/requirements.txt`
 
-จากนั้นดับเบิลคลิก `start.bat` แล้วใส่ `poom.local` หรือ IP ของ Pi กับรหัสจับคู่ ในหน้า 01 CONNECTION แล้วใช้แถบด้านบนสลับหน้า: MONITOR (กล้อง, LiDAR, โหมดตามคน), MAPPING, NAVIGATION (ดูแผนที่และลองวางเป้าหมาย ยังไม่สั่งหุ่น), DIAGNOSTICS, NETWORK, SETTINGS
+จากนั้นดับเบิลคลิก `start.bat` แล้วใส่ `poom.local` หรือ IP ของ Pi กับรหัสจับคู่ ในหน้า 01 CONNECTION (ตอนยังไม่ได้เชื่อมต่อจะมีหน้านี้หน้าเดียว ตัดการเชื่อมต่อได้ที่หน้า MONITOR) หลังเชื่อมต่อแล้วใช้แถบด้านบนสลับหน้า: MONITOR (กล้อง, LiDAR, โหมดตามคน), MAPPING, NAVIGATION (ดูแผนที่และลองวางเป้าหมาย ยังไม่สั่งหุ่น), DIAGNOSTICS, NETWORK, SETTINGS
 
 ## ตรวจจับคนบนคอม
 

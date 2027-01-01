@@ -61,15 +61,72 @@ class WindowTest(unittest.TestCase):
             setattr(self.w, name, getattr(self.w, name) - seconds)
         self.w.tick()
 
+    def test_transitions_play_and_clean_up(self):
+        w = self.w
+        with mock.patch("widgets.animations_on", return_value=True):
+            w.show()
+            self.addCleanup(w.hide)
+            w.open_page("settings")
+            self.assertTrue(w.wipe.isVisible())
+            layers = [c for c in w.pages.children() if c.isWidgetType()]
+            self.assertIs(layers[-1], w.wipe)  # drawn above the new page
+            w.drawer.set_open(True)
+            w.toggle_theme()
+            self.assertTrue(w.fade.isVisible())
+            end = time.monotonic() + 2
+            while (w.fade.isVisible() or w.drawer.list.height() < w.drawer.HEIGHT) and time.monotonic() < end:
+                qt.processEvents()
+            self.assertFalse(w.fade.isVisible() or w.wipe.isVisible())
+            self.assertEqual(w.drawer.list.height(), w.drawer.HEIGHT)
+            w.drawer.set_open(False)
+            while w.drawer.list.isVisibleTo(w.drawer) and time.monotonic() < end:
+                qt.processEvents()
+            self.assertFalse(w.drawer.list.isVisibleTo(w.drawer))
+            w.toggle_theme()  # back to the user's theme
+
+    def test_mech_effects_run_only_while_needed(self):
+        w = self.w
+        with mock.patch("widgets.animations_on", return_value=True):
+            w.show()
+            self.addCleanup(w.hide)
+            self.connect()
+            self.assertTrue(w.banner.isVisible())
+            qt.processEvents()
+            w.monitor.camera.grab()
+            self.assertTrue(w.monitor.camera.pulse_timer.isActive())  # NO SIGNAL is moving
+            self.running()
+            w.monitor.camera.locked_at = 0  # the lock-on brackets have closed
+            w.monitor.camera.grab()
+            w.monitor.radar.grab()
+            self.assertFalse(w.monitor.camera.pulse_timer.isActive())
+            self.assertTrue(w.monitor.radar.pulse_timer.isActive())  # the sweep runs on current data
+            w.monitor.radar.set_stale("STALE")
+            w.monitor.radar.grab()
+            self.assertFalse(w.monitor.radar.pulse_timer.isActive())
+
     def test_robot_pages_need_a_connection(self):
         w = self.w
         self.assertFalse(w.tabs["monitor"].isEnabled())
-        self.assertTrue(w.tabs["settings"].isEnabled())
+        self.assertTrue(w.bar.isHidden() and w.drawer.isHidden())  # only the login page
+        hangar = w.connection.hangar
+        w.connection.token.setText("wrong")
+        w.connect_robot()
+        self.assertEqual(hangar.state, "linking")
+        work = self.threads.call_args.kwargs["target"]
+        with mock.patch.object(app.client, "call", side_effect=RuntimeError("bad code")):
+            work()
+        self.assertEqual(hangar.state, "failed")
+        hangar.grab()
         self.assertFalse(w.monitor.sensors_button.isEnabled())
         self.connect()
         self.assertEqual(w.current(), "monitor")
+        self.assertFalse(w.bar.isHidden() or w.drawer.isHidden())
+        self.assertTrue(w.tabs["connection"].isHidden())
         self.assertTrue(w.tabs["network"].isEnabled())
         self.assertFalse(any(b.isEnabled() for b in w.navigation.backend_buttons))  # no Nav2 backend
+        w.leave()
+        self.assertEqual(w.current(), "connection")
+        self.assertTrue(w.bar.isHidden())
 
     def test_live_then_stale_then_offline_never_shows_old_values(self):
         self.running()
